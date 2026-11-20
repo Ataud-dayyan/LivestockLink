@@ -191,4 +191,139 @@ public class OrderWorkflowTests
         await cancelAction.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*Orders can only be cancelled while in 'Submitted' status*");
     }
+
+    [Fact]
+    public async Task ResolveDispute_AsRefunded_CancelsOrderAndRestoresStock()
+    {
+        using var context = GetInMemoryDbContext();
+        var commissionService = new CommissionService(context);
+        var disputeService = new DisputeService(context, commissionService);
+
+        var buyer = new ApplicationUser { Email = "buyer_disp@test.ng", FullName = "Buyer", PhoneNumber = "+2348000000000", Role = UserRole.Restaurant };
+        var restaurant = new RestaurantProfile { User = buyer, RestaurantName = "Buyer Rest" };
+        var supplierUser = new ApplicationUser { Email = "supp_disp@test.ng", FullName = "Supplier", PhoneNumber = "+2348000000001", Role = UserRole.Supplier };
+        var supplier = new SupplierProfile { User = supplierUser, BusinessName = "Farm" };
+        var admin = new ApplicationUser { Email = "admin@test.ng", FullName = "Admin", PhoneNumber = "+2348000000009", Role = UserRole.Admin };
+
+        var product = new Product
+        {
+            SupplierProfile = supplier,
+            Title = "Broiler",
+            Category = ProductCategory.Poultry,
+            PricePerUnit = 5000,
+            AvailableQuantity = 100,
+            MinimumOrderQuantity = 5,
+            Unit = "Bird",
+            IsActive = true
+        };
+
+        var order = new Order
+        {
+            OrderNumber = "LL-DISP-001",
+            RestaurantProfile = restaurant,
+            Product = product,
+            Quantity = 20,
+            UnitPriceAtOrder = 5000,
+            TotalAmount = 100000,
+            Status = OrderStatus.Dispatched,
+            DeliveryAddress = "Lagos"
+        };
+
+        product.AvailableQuantity = 80; // After reservation
+
+        context.Users.AddRange(buyer, supplierUser, admin);
+        context.RestaurantProfiles.Add(restaurant);
+        context.SupplierProfiles.Add(supplier);
+        context.Products.Add(product);
+        context.Orders.Add(order);
+        await context.SaveChangesAsync();
+
+        // Raise dispute
+        var raised = await disputeService.RaiseDisputeAsync(restaurant.Id, order.Id, new CreateDisputeRequest
+        {
+            Reason = "Damaged during transit",
+            Description = "Goods were spoiled"
+        });
+
+        raised.Status.Should().Be(DisputeStatus.Pending);
+        order.Status.Should().Be(OrderStatus.Disputed);
+
+        // Admin resolves as Refunded
+        var resolved = await disputeService.ResolveDisputeAsync(admin.Id, raised.Id, new ResolveDisputeRequest
+        {
+            Status = DisputeStatus.ResolvedRefunded,
+            ResolutionNotes = "Verified shipment spoilage; full refund approved."
+        });
+
+        resolved.Status.Should().Be(DisputeStatus.ResolvedRefunded);
+        order.Status.Should().Be(OrderStatus.Cancelled);
+        product.AvailableQuantity.Should().Be(100); // 80 + 20 restored!
+    }
+
+    [Fact]
+    public async Task AdminDashboardMetrics_ReturnsAccurateMetrics()
+    {
+        using var context = GetInMemoryDbContext();
+        var commissionService = new CommissionService(context);
+        var adminService = new AdminService(context, commissionService);
+
+        var buyer = new ApplicationUser { Email = "buyer_met@test.ng", FullName = "Buyer", PhoneNumber = "+2348000000000", Role = UserRole.Restaurant };
+        var restaurant = new RestaurantProfile { User = buyer, RestaurantName = "Buyer Rest" };
+        var supplierUser = new ApplicationUser { Email = "supp_met@test.ng", FullName = "Supplier", PhoneNumber = "+2348000000001", Role = UserRole.Supplier };
+        var supplier = new SupplierProfile { User = supplierUser, BusinessName = "Farm" };
+
+        var product = new Product
+        {
+            SupplierProfile = supplier,
+            Title = "Broiler",
+            Category = ProductCategory.Poultry,
+            PricePerUnit = 10000,
+            AvailableQuantity = 100,
+            MinimumOrderQuantity = 5,
+            Unit = "Bird",
+            IsActive = true
+        };
+
+        var completedOrder = new Order
+        {
+            OrderNumber = "LL-COMP-001",
+            RestaurantProfile = restaurant,
+            Product = product,
+            Quantity = 10,
+            UnitPriceAtOrder = 10000,
+            TotalAmount = 100000,
+            Status = OrderStatus.Completed,
+            DeliveryAddress = "Lagos"
+        };
+
+        var commission = new CommissionRecord
+        {
+            Order = completedOrder,
+            OrderId = completedOrder.Id,
+            TotalOrderValue = 100000,
+            CommissionPercentage = 5.0m,
+            CommissionAmount = 5000,
+            SupplierNetPayout = 95000,
+            CalculatedAt = DateTime.UtcNow,
+            Status = "Recorded"
+        };
+
+        context.Users.AddRange(buyer, supplierUser);
+        context.RestaurantProfiles.Add(restaurant);
+        context.SupplierProfiles.Add(supplier);
+        context.Products.Add(product);
+        context.Orders.Add(completedOrder);
+        context.CommissionRecords.Add(commission);
+        await context.SaveChangesAsync();
+
+        var metrics = await adminService.GetDashboardMetricsAsync();
+
+        metrics.TotalTransactionVolume.Should().Be(100000);
+        metrics.TotalCommissionRevenue.Should().Be(5000);
+        metrics.CompletedOrdersCount.Should().Be(1);
+        metrics.TotalOrdersCount.Should().Be(1);
+        metrics.TotalSuppliersCount.Should().Be(1);
+        metrics.TotalRestaurantsCount.Should().Be(1);
+        metrics.ActiveProductsCount.Should().Be(1);
+    }
 }

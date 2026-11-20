@@ -25,6 +25,11 @@ public class AuthService : IAuthService
 
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request)
     {
+        if (request.Role != UserRole.Restaurant && request.Role != UserRole.Supplier)
+        {
+            throw new ArgumentException("Invalid registration role. Only Restaurant and Supplier accounts can be registered.");
+        }
+
         var existingUser = await _context.Users.AnyAsync(u => u.Email.ToLower() == request.Email.ToLower().Trim());
         if (existingUser)
         {

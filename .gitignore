@@ -1,0 +1,38 @@
+## Build and binary outputs
+bin/
+obj/
+out/
+build/
+
+## Visual Studio
+.vs/
+*.user
+*.userosscache
+*.suo
+*.userprefs
+*.sln.docstates
+
+## Visual Studio Code
+.vscode/
+
+## Rider / JetBrains
+.idea/
+*.sln.iml
+
+## User Secrets & Local Config
+secrets.json
+appsettings.Local.json
+*.local.json
+
+## Logs
+*.log
+*.log.*
+
+## Backups & archives
+*.zip
+*.tar.gz
+*.bak
+
+## OS generated files
+.DS_Store
+Thumbs.db

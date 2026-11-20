@@ -110,6 +110,17 @@ const API = {
     }).format(amount).replace('NGN', '₦');
   },
 
+  // HTML Sanitizer / Escaper for XSS Prevention
+  escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  },
+
   // Date Formatter
   formatDate(dateString) {
     if (!dateString) return 'N/A';

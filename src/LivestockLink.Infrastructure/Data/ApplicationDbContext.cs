@@ -69,6 +69,13 @@ public class ApplicationDbContext : DbContext
             entity.Property(p => p.PricePerUnit).HasPrecision(18, 2);
             entity.Property(p => p.Title).HasMaxLength(150).IsRequired();
             entity.Property(p => p.Unit).HasMaxLength(30).IsRequired();
+            entity.Property(p => p.AvailableQuantity).IsConcurrencyToken();
+
+            entity.HasIndex(p => p.SupplierProfileId);
+            entity.HasIndex(p => p.Category);
+            entity.HasIndex(p => p.ProductForm);
+            entity.HasIndex(p => p.IsActive);
+            entity.HasIndex(p => p.CreatedAt);
         });
 
         // Order
@@ -88,6 +95,11 @@ public class ApplicationDbContext : DbContext
             entity.Property(o => o.TotalAmount).HasPrecision(18, 2);
             entity.Property(o => o.OrderNumber).HasMaxLength(40).IsRequired();
             entity.HasIndex(o => o.OrderNumber).IsUnique();
+
+            entity.HasIndex(o => o.RestaurantProfileId);
+            entity.HasIndex(o => o.ProductId);
+            entity.HasIndex(o => o.Status);
+            entity.HasIndex(o => o.SubmittedAt);
         });
 
         // CommissionRecord (1-to-1 with Order, Unique OrderId prevents duplicate commission records)
@@ -114,6 +126,8 @@ public class ApplicationDbContext : DbContext
                   .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasIndex(d => d.OrderId).IsUnique();
+            entity.HasIndex(d => d.Status);
+            entity.HasIndex(d => d.RaisedAt);
             entity.Property(d => d.Reason).HasMaxLength(150).IsRequired();
             entity.Property(d => d.Description).HasMaxLength(2000).IsRequired();
         });

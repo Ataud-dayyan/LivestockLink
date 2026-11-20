@@ -137,7 +137,7 @@ function showToast(message, type = 'info') {
   const container = document.getElementById('toast-container');
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
-  toast.innerHTML = message;
+  toast.textContent = message;
   container.appendChild(toast);
   setTimeout(() => toast.remove(), 4000);
 }
@@ -238,13 +238,13 @@ async function renderRestaurantDashboard() {
                 <tr><td colspan="8" class="empty-state">No orders placed yet. Browse the catalogue to order!</td></tr>
               ` : orders.slice(0, 5).map(o => `
                 <tr>
-                  <td><strong>${o.orderNumber}</strong></td>
-                  <td>${o.productTitle}</td>
-                  <td>${o.supplierName}</td>
-                  <td>${o.quantity} ${o.unit}</td>
+                  <td><strong>${API.escapeHtml(o.orderNumber)}</strong></td>
+                  <td>${API.escapeHtml(o.productTitle)}</td>
+                  <td>${API.escapeHtml(o.supplierName)}</td>
+                  <td>${o.quantity} ${API.escapeHtml(o.unit)}</td>
                   <td><strong>${API.formatNaira(o.totalAmount)}</strong></td>
                   <td>${API.formatDate(o.preferredDeliveryDate)}</td>
-                  <td><span class="badge badge-${o.status.toLowerCase()}">${o.status}</span></td>
+                  <td><span class="badge badge-${o.status.toLowerCase()}">${API.escapeHtml(o.status)}</span></td>
                   <td>
                     <button class="btn btn-secondary btn-sm" onclick="viewOrderDetails('${o.id}')">Details</button>
                   </td>
@@ -368,21 +368,21 @@ async function loadCatalogueProducts() {
 
     grid.innerHTML = products.map(p => `
       <div class="product-card">
-        <img src="${p.imageUrl || 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'}" alt="${p.title}" class="product-img" onerror="this.src='https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'">
+        <img src="${p.imageUrl || 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'}" alt="${API.escapeHtml(p.title)}" class="product-img" onerror="this.src='https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'">
         <div class="product-body">
           <div class="product-meta">
-            <span class="category-badge">${p.categoryName}</span>
-            <span class="product-form-badge">${p.productFormName}</span>
+            <span class="category-badge">${API.escapeHtml(p.categoryName)}</span>
+            <span class="product-form-badge">${API.escapeHtml(p.productFormName)}</span>
           </div>
-          <h3 class="product-title">${p.title}</h3>
-          <div class="product-supplier">🌾 ${p.supplierName} (${p.supplierState})</div>
+          <h3 class="product-title">${API.escapeHtml(p.title)}</h3>
+          <div class="product-supplier">🌾 ${API.escapeHtml(p.supplierName)} (${API.escapeHtml(p.supplierState)})</div>
           <div class="product-price">
-            ${API.formatNaira(p.pricePerUnit)} <span>/ ${p.unit}</span>
+            ${API.formatNaira(p.pricePerUnit)} <span>/ ${API.escapeHtml(p.unit)}</span>
           </div>
-          <div class="product-spec">📦 Available: <strong>${p.availableQuantity} ${p.unit}</strong></div>
-          <div class="product-spec">⚡ Min. Order: <strong>${p.minimumOrderQuantity} ${p.unit}</strong></div>
+          <div class="product-spec">📦 Available: <strong>${p.availableQuantity} ${API.escapeHtml(p.unit)}</strong></div>
+          <div class="product-spec">⚡ Min. Order: <strong>${p.minimumOrderQuantity} ${API.escapeHtml(p.unit)}</strong></div>
           <div class="product-spec" style="font-size: 0.75rem; color: var(--slate-500); margin-top: 0.25rem;">
-            📍 Coverage: ${p.deliveryCoverage}
+            📍 Coverage: ${API.escapeHtml(p.deliveryCoverage)}
           </div>
           <div class="product-actions">
             <button class="btn btn-primary" style="width: 100%;" onclick="openOrderModal('${p.id}')">
@@ -409,19 +409,19 @@ async function openOrderModal(productId) {
       <div style="display: flex; gap: 1.25rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
         <img src="${product.imageUrl || 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'}" style="width: 140px; height: 110px; object-fit: cover; border-radius: var(--radius-sm);" onerror="this.src='https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'">
         <div style="flex: 1;">
-          <h4 style="font-size: 1.15rem; font-weight: 700; margin-bottom: 0.25rem;">${product.title}</h4>
-          <div style="font-size: 0.85rem; color: var(--slate-600); margin-bottom: 0.25rem;">Supplier: <strong>${product.supplierName}</strong></div>
-          <div style="font-size: 0.85rem; color: var(--slate-600); margin-bottom: 0.5rem;">Farm: ${product.supplierLocation}, ${product.supplierState}</div>
+          <h4 style="font-size: 1.15rem; font-weight: 700; margin-bottom: 0.25rem;">${API.escapeHtml(product.title)}</h4>
+          <div style="font-size: 0.85rem; color: var(--slate-600); margin-bottom: 0.25rem;">Supplier: <strong>${API.escapeHtml(product.supplierName)}</strong></div>
+          <div style="font-size: 0.85rem; color: var(--slate-600); margin-bottom: 0.5rem;">Farm: ${API.escapeHtml(product.supplierLocation)}, ${API.escapeHtml(product.supplierState)}</div>
           <div style="font-size: 1.3rem; font-weight: 800; color: var(--primary);">
-            ${API.formatNaira(product.pricePerUnit)} <span style="font-size: 0.85rem; font-weight: normal; color: var(--slate-500);">per ${product.unit}</span>
+            ${API.formatNaira(product.pricePerUnit)} <span style="font-size: 0.85rem; font-weight: normal; color: var(--slate-500);">per ${API.escapeHtml(product.unit)}</span>
           </div>
         </div>
       </div>
 
       <div style="background: var(--slate-50); padding: 0.85rem; border-radius: var(--radius-sm); border: 1px solid var(--slate-200); margin-bottom: 1.25rem; font-size: 0.85rem; color: var(--slate-600);">
-        ${product.description}
+        ${API.escapeHtml(product.description)}
         <div style="margin-top: 0.5rem; font-weight: 600; color: var(--slate-700);">
-          Delivery Coverage: ${product.deliveryCoverage}
+          Delivery Coverage: ${API.escapeHtml(product.deliveryCoverage)}
         </div>
       </div>
 
@@ -562,13 +562,13 @@ async function renderRestaurantOrders() {
                 <tr><td colspan="8" class="empty-state">No orders found. Click "Place New Order" to start!</td></tr>
               ` : orders.map(o => `
                 <tr>
-                  <td><strong>${o.orderNumber}</strong><br><small style="color:var(--slate-400);">${API.formatDate(o.submittedAt)}</small></td>
-                  <td><strong>${o.productTitle}</strong><br><small style="color:var(--slate-500);">${o.productForm}</small></td>
-                  <td>${o.supplierName}</td>
-                  <td>${o.quantity} ${o.unit}</td>
+                  <td><strong>${API.escapeHtml(o.orderNumber)}</strong><br><small style="color:var(--slate-400);">${API.formatDate(o.submittedAt)}</small></td>
+                  <td><strong>${API.escapeHtml(o.productTitle)}</strong><br><small style="color:var(--slate-500);">${API.escapeHtml(o.productForm)}</small></td>
+                  <td>${API.escapeHtml(o.supplierName)}</td>
+                  <td>${o.quantity} ${API.escapeHtml(o.unit)}</td>
                   <td><strong>${API.formatNaira(o.totalAmount)}</strong></td>
                   <td>${API.formatDate(o.preferredDeliveryDate)}</td>
-                  <td><span class="badge badge-${o.status.toLowerCase()}">${o.status}</span></td>
+                  <td><span class="badge badge-${o.status.toLowerCase()}">${API.escapeHtml(o.status)}</span></td>
                   <td>
                     <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
                       <button class="btn btn-secondary btn-sm" onclick="viewOrderDetails('${o.id}')">View</button>
@@ -628,11 +628,11 @@ async function viewOrderDetails(orderId) {
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.25rem;">
         <div>
           <div style="font-size: 0.8rem; color: var(--slate-500); text-transform: uppercase; font-weight: 700;">Order Reference</div>
-          <div style="font-size: 1.1rem; font-weight: 800;">${order.orderNumber}</div>
+          <div style="font-size: 1.1rem; font-weight: 800;">${API.escapeHtml(order.orderNumber)}</div>
         </div>
         <div>
           <div style="font-size: 0.8rem; color: var(--slate-500); text-transform: uppercase; font-weight: 700;">Status</div>
-          <div><span class="badge badge-${order.status.toLowerCase()}">${order.status}</span></div>
+          <div><span class="badge badge-${order.status.toLowerCase()}">${API.escapeHtml(order.status)}</span></div>
         </div>
       </div>
 
@@ -640,11 +640,11 @@ async function viewOrderDetails(orderId) {
         <table class="data-table">
           <tr>
             <th>Product</th>
-            <td>${order.productTitle} (${order.productCategory} - ${order.productForm})</td>
+            <td>${API.escapeHtml(order.productTitle)} (${API.escapeHtml(order.productCategory)} - ${API.escapeHtml(order.productForm)})</td>
           </tr>
           <tr>
             <th>Quantity</th>
-            <td>${order.quantity} ${order.unit} @ ${API.formatNaira(order.unitPriceAtOrder)}</td>
+            <td>${order.quantity} ${API.escapeHtml(order.unit)} @ ${API.formatNaira(order.unitPriceAtOrder)}</td>
           </tr>
           <tr>
             <th>Total Amount</th>
@@ -652,30 +652,30 @@ async function viewOrderDetails(orderId) {
           </tr>
           <tr>
             <th>Supplier</th>
-            <td>${order.supplierName} (Phone: ${order.supplierPhone || 'N/A'})</td>
+            <td>${API.escapeHtml(order.supplierName)} (Phone: ${API.escapeHtml(order.supplierPhone) || 'N/A'})</td>
           </tr>
           <tr>
             <th>Buyer / Restaurant</th>
-            <td>${order.restaurantName} (Contact: ${order.restaurantContactPerson})</td>
+            <td>${API.escapeHtml(order.restaurantName)} (Contact: ${API.escapeHtml(order.restaurantContactPerson)})</td>
           </tr>
           <tr>
             <th>Delivery Location</th>
-            <td>${order.deliveryAddress}, ${order.deliveryCity}, ${order.deliveryState}</td>
+            <td>${API.escapeHtml(order.deliveryAddress)}, ${API.escapeHtml(order.deliveryCity)}, ${API.escapeHtml(order.deliveryState)}</td>
           </tr>
           <tr>
             <th>Preferred Date</th>
             <td>${API.formatDate(order.preferredDeliveryDate)}</td>
           </tr>
-          ${order.restaurantNotes ? `<tr><th>Restaurant Notes</th><td>${order.restaurantNotes}</td></tr>` : ''}
-          ${order.supplierNotes ? `<tr><th>Supplier Notes</th><td>${order.supplierNotes}</td></tr>` : ''}
-          ${order.rejectionReason ? `<tr style="color: var(--danger);"><th>Rejection Reason</th><td>${order.rejectionReason}</td></tr>` : ''}
-          ${order.cancellationReason ? `<tr style="color: var(--slate-500);"><th>Cancellation Reason</th><td>${order.cancellationReason}</td></tr>` : ''}
+          ${order.restaurantNotes ? `<tr><th>Restaurant Notes</th><td>${API.escapeHtml(order.restaurantNotes)}</td></tr>` : ''}
+          ${order.supplierNotes ? `<tr><th>Supplier Notes</th><td>${API.escapeHtml(order.supplierNotes)}</td></tr>` : ''}
+          ${order.rejectionReason ? `<tr style="color: var(--danger);"><th>Rejection Reason</th><td>${API.escapeHtml(order.rejectionReason)}</td></tr>` : ''}
+          ${order.cancellationReason ? `<tr style="color: var(--slate-500);"><th>Cancellation Reason</th><td>${API.escapeHtml(order.cancellationReason)}</td></tr>` : ''}
           ${order.dispatchNotes ? `
             <tr style="background: #faf5ff;">
               <th>Logistics / Dispatch</th>
               <td>
-                <strong>Notes:</strong> ${order.dispatchNotes}<br>
-                <strong>Courier / Driver:</strong> ${order.courierContact || 'N/A'}
+                <strong>Notes:</strong> ${API.escapeHtml(order.dispatchNotes)}<br>
+                <strong>Courier / Driver:</strong> ${API.escapeHtml(order.courierContact) || 'N/A'}
               </td>
             </tr>
           ` : ''}
@@ -702,10 +702,10 @@ async function viewOrderDetails(orderId) {
       ${order.dispute ? `
         <div style="background: #fff1f2; border: 1px solid #fecdd3; padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.25rem;">
           <div style="font-size: 0.8rem; font-weight: 700; color: var(--danger); text-transform: uppercase;">Active Dispute Filed</div>
-          <div style="font-size: 0.9rem; margin-top: 0.25rem;"><strong>Reason:</strong> ${order.dispute.reason}</div>
-          <div style="font-size: 0.85rem; color: var(--slate-600); margin-top: 0.25rem;">${order.dispute.description}</div>
-          <div style="margin-top: 0.5rem;"><span class="badge badge-disputed">${order.dispute.status}</span></div>
-          ${order.dispute.resolutionNotes ? `<div style="font-size: 0.85rem; margin-top: 0.5rem; color: #166534;"><strong>Resolution:</strong> ${order.dispute.resolutionNotes}</div>` : ''}
+          <div style="font-size: 0.9rem; margin-top: 0.25rem;"><strong>Reason:</strong> ${API.escapeHtml(order.dispute.reason)}</div>
+          <div style="font-size: 0.85rem; color: var(--slate-600); margin-top: 0.25rem;">${API.escapeHtml(order.dispute.description)}</div>
+          <div style="margin-top: 0.5rem;"><span class="badge badge-disputed">${API.escapeHtml(order.dispute.status)}</span></div>
+          ${order.dispute.resolutionNotes ? `<div style="font-size: 0.85rem; margin-top: 0.5rem; color: #166534;"><strong>Resolution:</strong> ${API.escapeHtml(order.dispute.resolutionNotes)}</div>` : ''}
         </div>
       ` : ''}
 
@@ -884,13 +884,13 @@ async function renderSupplierDashboard() {
                 <tr><td colspan="8" class="empty-state">No orders received yet. Make sure your product listings are active!</td></tr>
               ` : orders.slice(0, 5).map(o => `
                 <tr>
-                  <td><strong>${o.orderNumber}</strong></td>
-                  <td><strong>${o.restaurantName}</strong><br><small style="color:var(--slate-500);">${o.deliveryCity}, ${o.deliveryState}</small></td>
-                  <td>${o.productTitle}</td>
-                  <td>${o.quantity} ${o.unit}</td>
+                  <td><strong>${API.escapeHtml(o.orderNumber)}</strong></td>
+                  <td><strong>${API.escapeHtml(o.restaurantName)}</strong><br><small style="color:var(--slate-500);">${API.escapeHtml(o.deliveryCity)}, ${API.escapeHtml(o.deliveryState)}</small></td>
+                  <td>${API.escapeHtml(o.productTitle)}</td>
+                  <td>${o.quantity} ${API.escapeHtml(o.unit)}</td>
                   <td>${API.formatNaira(o.totalAmount)}</td>
                   <td><strong style="color: #166534;">${o.commission ? API.formatNaira(o.commission.supplierNetPayout) : 'Est: ' + API.formatNaira(o.totalAmount * 0.95)}</strong></td>
-                  <td><span class="badge badge-${o.status.toLowerCase()}">${o.status}</span></td>
+                  <td><span class="badge badge-${o.status.toLowerCase()}">${API.escapeHtml(o.status)}</span></td>
                   <td>
                     <button class="btn btn-secondary btn-sm" onclick="viewOrderDetails('${o.id}')">View</button>
                   </td>
@@ -1241,13 +1241,13 @@ async function renderSupplierOrders() {
                 <tr><td colspan="8" class="empty-state">No incoming orders in your queue.</td></tr>
               ` : orders.map(o => `
                 <tr>
-                  <td><strong>${o.orderNumber}</strong><br><small style="color:var(--slate-400);">${API.formatDate(o.submittedAt)}</small></td>
-                  <td><strong>${o.productTitle}</strong></td>
-                  <td>${o.restaurantName}<br><small style="color:var(--slate-500);">${o.restaurantPhone || ''}</small></td>
-                  <td>${o.quantity} ${o.unit}</td>
+                  <td><strong>${API.escapeHtml(o.orderNumber)}</strong><br><small style="color:var(--slate-400);">${API.formatDate(o.submittedAt)}</small></td>
+                  <td><strong>${API.escapeHtml(o.productTitle)}</strong></td>
+                  <td>${API.escapeHtml(o.restaurantName)}<br><small style="color:var(--slate-500);">${API.escapeHtml(o.restaurantPhone) || ''}</small></td>
+                  <td>${o.quantity} ${API.escapeHtml(o.unit)}</td>
                   <td><strong>${API.formatNaira(o.totalAmount)}</strong></td>
-                  <td>${API.formatDate(o.preferredDeliveryDate)}<br><small style="color:var(--slate-500);">${o.deliveryCity}, ${o.deliveryState}</small></td>
-                  <td><span class="badge badge-${o.status.toLowerCase()}">${o.status}</span></td>
+                  <td>${API.formatDate(o.preferredDeliveryDate)}<br><small style="color:var(--slate-500);">${API.escapeHtml(o.deliveryCity)}, ${API.escapeHtml(o.deliveryState)}</small></td>
+                  <td><span class="badge badge-${o.status.toLowerCase()}">${API.escapeHtml(o.status)}</span></td>
                   <td>
                     <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
                       <button class="btn btn-secondary btn-sm" onclick="viewOrderDetails('${o.id}')">View</button>
@@ -1440,13 +1440,13 @@ async function renderAdminDashboard() {
             <tbody>
               ${recentOrders.slice(0, 6).map(o => `
                 <tr>
-                  <td><strong>${o.orderNumber}</strong></td>
-                  <td>${o.restaurantName}</td>
-                  <td>${o.supplierName}</td>
-                  <td>${o.productTitle} (${o.quantity} ${o.unit})</td>
+                  <td><strong>${API.escapeHtml(o.orderNumber)}</strong></td>
+                  <td>${API.escapeHtml(o.restaurantName)}</td>
+                  <td>${API.escapeHtml(o.supplierName)}</td>
+                  <td>${API.escapeHtml(o.productTitle)} (${o.quantity} ${API.escapeHtml(o.unit)})</td>
                   <td>${API.formatNaira(o.totalAmount)}</td>
                   <td><strong style="color: #166534;">${o.commission ? API.formatNaira(o.commission.commissionAmount) : 'Pending'}</strong></td>
-                  <td><span class="badge badge-${o.status.toLowerCase()}">${o.status}</span></td>
+                  <td><span class="badge badge-${o.status.toLowerCase()}">${API.escapeHtml(o.status)}</span></td>
                   <td>
                     <button class="btn btn-secondary btn-sm" onclick="viewOrderDetails('${o.id}')">Inspect</button>
                   </td>
@@ -1508,15 +1508,15 @@ async function renderAdminOrders() {
             <tbody>
               ${orders.map(o => `
                 <tr>
-                  <td><strong>${o.orderNumber}</strong></td>
+                  <td><strong>${API.escapeHtml(o.orderNumber)}</strong></td>
                   <td><small>${API.formatDate(o.submittedAt)}</small></td>
-                  <td><strong>${o.restaurantName}</strong><br><small style="color:var(--slate-500);">${o.deliveryCity}</small></td>
-                  <td>${o.supplierName}</td>
-                  <td>${o.productTitle}<br><small>${o.quantity} ${o.unit}</small></td>
+                  <td><strong>${API.escapeHtml(o.restaurantName)}</strong><br><small style="color:var(--slate-500);">${API.escapeHtml(o.deliveryCity)}</small></td>
+                  <td>${API.escapeHtml(o.supplierName)}</td>
+                  <td>${API.escapeHtml(o.productTitle)}<br><small>${o.quantity} ${API.escapeHtml(o.unit)}</small></td>
                   <td><strong>${API.formatNaira(o.totalAmount)}</strong></td>
                   <td style="color: #b45309;">${o.commission ? API.formatNaira(o.commission.commissionAmount) : '—'}</td>
                   <td style="color: #166534; font-weight: 600;">${o.commission ? API.formatNaira(o.commission.supplierNetPayout) : '—'}</td>
-                  <td><span class="badge badge-${o.status.toLowerCase()}">${o.status}</span></td>
+                  <td><span class="badge badge-${o.status.toLowerCase()}">${API.escapeHtml(o.status)}</span></td>
                   <td>
                     <button class="btn btn-secondary btn-sm" onclick="viewOrderDetails('${o.id}')">Inspect</button>
                   </td>
@@ -1565,12 +1565,12 @@ async function renderAdminDisputes() {
                 <tr><td colspan="7" class="empty-state">No disputes filed. Platform fulfillment running smoothly!</td></tr>
               ` : disputes.map(d => `
                 <tr>
-                  <td><strong>${d.orderNumber}</strong></td>
+                  <td><strong>${API.escapeHtml(d.orderNumber)}</strong></td>
                   <td><small>${API.formatDateTime(d.raisedAt)}</small></td>
-                  <td><strong style="color: var(--danger);">${d.reason}</strong></td>
-                  <td><small style="max-width: 250px; display: inline-block;">${d.description}</small></td>
-                  <td><span class="badge badge-disputed">${d.status}</span></td>
-                  <td><small>${d.resolutionNotes || 'Pending review'}</small></td>
+                  <td><strong style="color: var(--danger);">${API.escapeHtml(d.reason)}</strong></td>
+                  <td><small style="max-width: 250px; display: inline-block;">${API.escapeHtml(d.description)}</small></td>
+                  <td><span class="badge badge-disputed">${API.escapeHtml(d.status)}</span></td>
+                  <td><small>${API.escapeHtml(d.resolutionNotes) || 'Pending review'}</small></td>
                   <td>
                     ${d.status === 'Pending' ? `
                       <button class="btn btn-primary btn-sm" onclick="openResolveDisputeModal('${d.id}', '${d.orderNumber}')">Resolve</button>
@@ -1663,9 +1663,9 @@ async function renderAdminSuppliers() {
             <tbody>
               ${suppliers.map(s => `
                 <tr>
-                  <td><strong>${s.businessName}</strong></td>
-                  <td>${s.contactPerson}<br><small style="color:var(--slate-500);">${s.email} | ${s.phone}</small></td>
-                  <td>${s.location}, ${s.state}<br><small style="color:var(--slate-400);">Cov: ${s.deliveryCoverage}</small></td>
+                  <td><strong>${API.escapeHtml(s.businessName)}</strong></td>
+                  <td>${API.escapeHtml(s.contactPerson)}<br><small style="color:var(--slate-500);">${API.escapeHtml(s.email)} | ${API.escapeHtml(s.phone)}</small></td>
+                  <td>${API.escapeHtml(s.location)}, ${API.escapeHtml(s.state)}<br><small style="color:var(--slate-400);">Cov: ${API.escapeHtml(s.deliveryCoverage)}</small></td>
                   <td><strong>${s.productCount}</strong></td>
                   <td>${s.totalOrdersFulfilled}</td>
                   <td>${API.formatNaira(s.totalGrossSales)}</td>
@@ -1734,10 +1734,10 @@ async function renderAdminRestaurants() {
             <tbody>
               ${restaurants.map(r => `
                 <tr>
-                  <td><strong>${r.restaurantName}</strong></td>
-                  <td>${r.contactPerson}</td>
-                  <td>${r.email}<br><small style="color:var(--slate-500);">${r.phone}</small></td>
-                  <td>${r.city}, ${r.state}<br><small style="color:var(--slate-400);">${r.address}</small></td>
+                  <td><strong>${API.escapeHtml(r.restaurantName)}</strong></td>
+                  <td>${API.escapeHtml(r.contactPerson)}</td>
+                  <td>${API.escapeHtml(r.email)}<br><small style="color:var(--slate-500);">${API.escapeHtml(r.phone)}</small></td>
+                  <td>${API.escapeHtml(r.city)}, ${API.escapeHtml(r.state)}<br><small style="color:var(--slate-400);">${API.escapeHtml(r.address)}</small></td>
                   <td><strong>${r.totalOrdersPlaced}</strong></td>
                   <td><strong style="color: var(--primary);">${API.formatNaira(r.totalSpend)}</strong></td>
                   <td>

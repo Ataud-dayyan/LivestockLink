@@ -40,6 +40,7 @@ builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<ICommissionService, CommissionService>();
 builder.Services.AddScoped<IDisputeService, DisputeService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
+builder.Services.AddScoped<IAuditService, AuditService>();
 
 // 4. JWT Authentication
 var jwtKey = builder.Configuration["Jwt:Key"] ?? "LivestockLinkNigeriaSuperSecretKey2026AgriculturalBrokerageSecurityKeyMustBeVeryLong!";

@@ -60,43 +60,79 @@ public class DisputeService : IDisputeService
 
     public async Task<DisputeDto> ResolveDisputeAsync(Guid adminUserId, Guid disputeId, ResolveDisputeRequest request)
     {
-        var dispute = await _context.Disputes
-            .Include(d => d.Order)
-                .ThenInclude(o => o.Product)
-            .FirstOrDefaultAsync(d => d.Id == disputeId);
-
-        if (dispute == null)
+        var isRelational = _context.Database.IsRelational();
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? transaction = null;
+        if (isRelational)
         {
-            throw new KeyNotFoundException("Dispute record not found.");
+            transaction = await _context.Database.BeginTransactionAsync();
         }
 
-        dispute.Status = request.Status;
-        dispute.ResolutionNotes = request.ResolutionNotes.Trim();
-        dispute.ResolvedByUserId = adminUserId;
-        dispute.ResolvedAt = DateTime.UtcNow;
+        try
+        {
+            var dispute = await _context.Disputes
+                .Include(d => d.Order)
+                    .ThenInclude(o => o.Product)
+                .FirstOrDefaultAsync(d => d.Id == disputeId);
 
-        if (request.Status == DisputeStatus.ResolvedCompleted)
-        {
-            dispute.Order.Status = OrderStatus.Completed;
-            dispute.Order.CompletedAt = DateTime.UtcNow;
-            await _commissionService.CalculateAndRecordCommissionAsync(dispute.Order.Id);
-        }
-        else if (request.Status == DisputeStatus.ResolvedRefunded)
-        {
-            dispute.Order.Status = OrderStatus.Cancelled;
-            dispute.Order.CancelledAt = DateTime.UtcNow;
-            dispute.Order.CancellationReason = $"Cancelled via dispute resolution: {request.ResolutionNotes}";
-            // Return goods back to stock
-            dispute.Order.Product.AvailableQuantity += dispute.Order.Quantity;
-        }
-        else if (request.Status == DisputeStatus.Rejected)
-        {
-            // Reset to Dispatched so customer can confirm delivery once clarified
-            dispute.Order.Status = OrderStatus.Dispatched;
-        }
+            if (dispute == null)
+            {
+                throw new KeyNotFoundException("Dispute record not found.");
+            }
 
-        await _context.SaveChangesAsync();
-        return MapToDto(dispute, dispute.Order.OrderNumber);
+            dispute.Status = request.Status;
+            dispute.ResolutionNotes = request.ResolutionNotes.Trim();
+            dispute.ResolvedByUserId = adminUserId;
+            dispute.ResolvedAt = DateTime.UtcNow;
+
+            if (request.Status == DisputeStatus.ResolvedCompleted)
+            {
+                dispute.Order.Status = OrderStatus.Completed;
+                dispute.Order.CompletedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+                await _commissionService.CalculateAndRecordCommissionAsync(dispute.Order.Id);
+            }
+            else if (request.Status == DisputeStatus.ResolvedRefunded)
+            {
+                dispute.Order.Status = OrderStatus.Cancelled;
+                dispute.Order.CancelledAt = DateTime.UtcNow;
+                dispute.Order.CancellationReason = $"Cancelled via dispute resolution: {request.ResolutionNotes}";
+                // Return goods back to stock
+                dispute.Order.Product.AvailableQuantity += dispute.Order.Quantity;
+                await _context.SaveChangesAsync();
+            }
+            else if (request.Status == DisputeStatus.Rejected)
+            {
+                // Reset to Dispatched so customer can confirm delivery once clarified
+                dispute.Order.Status = OrderStatus.Dispatched;
+                await _context.SaveChangesAsync();
+            }
+            else
+            {
+                await _context.SaveChangesAsync();
+            }
+
+            if (transaction != null)
+            {
+                await transaction.CommitAsync();
+            }
+
+            return MapToDto(dispute, dispute.Order.OrderNumber);
+        }
+        catch
+        {
+            if (transaction != null)
+            {
+                await transaction.RollbackAsync();
+            }
+            throw;
+        }
+        finally
+        {
+            if (transaction != null)
+            {
+                await transaction.DisposeAsync();
+            }
+        }
     }
 
     public async Task<IEnumerable<DisputeDto>> GetAllDisputesAsync()
@@ -109,13 +145,31 @@ public class DisputeService : IDisputeService
         return list.Select(d => MapToDto(d, d.Order.OrderNumber));
     }
 
-    public async Task<DisputeDto?> GetDisputeByOrderIdAsync(Guid orderId)
+    public async Task<DisputeDto?> GetDisputeByOrderIdAsync(Guid orderId, Guid requestingUserId, string role)
     {
         var dispute = await _context.Disputes
             .Include(d => d.Order)
+                .ThenInclude(o => o.RestaurantProfile)
+            .Include(d => d.Order)
+                .ThenInclude(o => o.Product)
+                    .ThenInclude(p => p.SupplierProfile)
             .FirstOrDefaultAsync(d => d.OrderId == orderId);
 
-        return dispute != null ? MapToDto(dispute, dispute.Order.OrderNumber) : null;
+        if (dispute == null) return null;
+
+        // Authorization check: Admin, or the Restaurant Buyer, or the Product Supplier
+        if (role != UserRole.Admin.ToString())
+        {
+            var isBuyer = dispute.Order.RestaurantProfile?.UserId == requestingUserId;
+            var isSupplier = dispute.Order.Product?.SupplierProfile?.UserId == requestingUserId;
+
+            if (!isBuyer && !isSupplier)
+            {
+                throw new UnauthorizedAccessException("You are not authorized to view this dispute.");
+            }
+        }
+
+        return MapToDto(dispute, dispute.Order.OrderNumber);
     }
 
     private static DisputeDto MapToDto(Dispute d, string orderNumber)

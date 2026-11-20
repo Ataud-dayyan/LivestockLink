@@ -90,7 +90,15 @@ public class OrderService : IOrderService
         };
 
         _context.Orders.Add(order);
-        await _context.SaveChangesAsync();
+
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new InvalidOperationException("The product inventory was modified concurrently by another transaction. Please refresh and try again.");
+        }
 
         return MapToDto(order);
     }
@@ -273,34 +281,64 @@ public class OrderService : IOrderService
 
     public async Task<OrderDto> ConfirmDeliveryAsync(Guid restaurantProfileId, Guid orderId)
     {
-        var order = await _context.Orders
-            .Include(o => o.RestaurantProfile).ThenInclude(r => r.User)
-            .Include(o => o.Product).ThenInclude(p => p.SupplierProfile).ThenInclude(s => s.User)
-            .Include(o => o.CommissionRecord)
-            .Include(o => o.Dispute)
-            .FirstOrDefaultAsync(o => o.Id == orderId && o.RestaurantProfileId == restaurantProfileId);
-
-        if (order == null)
+        var isRelational = _context.Database.IsRelational();
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? transaction = null;
+        if (isRelational)
         {
-            throw new KeyNotFoundException("Order not found or unauthorized for this restaurant.");
+            transaction = await _context.Database.BeginTransactionAsync();
         }
 
-        if (order.Status != OrderStatus.Dispatched)
+        try
         {
-            throw new InvalidOperationException($"Cannot confirm delivery for order in '{order.Status}' status. Order must be 'Dispatched'.");
+            var order = await _context.Orders
+                .Include(o => o.RestaurantProfile).ThenInclude(r => r.User)
+                .Include(o => o.Product).ThenInclude(p => p.SupplierProfile).ThenInclude(s => s.User)
+                .Include(o => o.CommissionRecord)
+                .Include(o => o.Dispute)
+                .FirstOrDefaultAsync(o => o.Id == orderId && o.RestaurantProfileId == restaurantProfileId);
+
+            if (order == null)
+            {
+                throw new KeyNotFoundException("Order not found or unauthorized for this restaurant.");
+            }
+
+            if (order.Status != OrderStatus.Dispatched)
+            {
+                throw new InvalidOperationException($"Cannot confirm delivery for order in '{order.Status}' status. Order must be 'Dispatched'.");
+            }
+
+            // Transition to Completed
+            order.Status = OrderStatus.Completed;
+            order.CompletedAt = DateTime.UtcNow;
+
+            await _context.SaveChangesAsync();
+
+            // Calculate and persist commission record
+            var commission = await _commissionService.CalculateAndRecordCommissionAsync(order.Id);
+            order.CommissionRecord = commission;
+
+            if (transaction != null)
+            {
+                await transaction.CommitAsync();
+            }
+
+            return MapToDto(order);
         }
-
-        // Transition to Completed
-        order.Status = OrderStatus.Completed;
-        order.CompletedAt = DateTime.UtcNow;
-
-        await _context.SaveChangesAsync();
-
-        // Calculate and persist commission record
-        var commission = await _commissionService.CalculateAndRecordCommissionAsync(order.Id);
-        order.CommissionRecord = commission;
-
-        return MapToDto(order);
+        catch
+        {
+            if (transaction != null)
+            {
+                await transaction.RollbackAsync();
+            }
+            throw;
+        }
+        finally
+        {
+            if (transaction != null)
+            {
+                await transaction.DisposeAsync();
+            }
+        }
     }
 
     private static OrderDto MapToDto(Order o)

@@ -137,4 +137,142 @@ public class AuthorizationAndSecurityTests
         await act.Should().ThrowAsync<UnauthorizedAccessException>()
             .WithMessage("*deactivated*");
     }
+
+    [Fact]
+    public async Task Register_AdminRole_ThrowsArgumentException_PreventingPrivilegeEscalation()
+    {
+        using var context = GetInMemoryDbContext();
+        var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        var authService = new AuthService(context, config);
+
+        var request = new RegisterRequest
+        {
+            Email = "hacker@test.ng",
+            Password = "Password123!",
+            FullName = "Hacker User",
+            PhoneNumber = "+2348000000000",
+            Role = UserRole.Admin // Attempt to self-register as Admin
+        };
+
+        var act = async () => await authService.RegisterAsync(request);
+
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*Only Restaurant and Supplier accounts can be registered*");
+    }
+
+    [Fact]
+    public async Task GetDisputeByOrderId_UnrelatedUser_ThrowsUnauthorizedAccessException()
+    {
+        using var context = GetInMemoryDbContext();
+        var commissionService = new CommissionService(context);
+        var disputeService = new DisputeService(context, commissionService);
+
+        var buyer = new ApplicationUser { Email = "buyer@test.ng", FullName = "Buyer", PhoneNumber = "+2348000000000", Role = UserRole.Restaurant };
+        var restaurant = new RestaurantProfile { User = buyer, RestaurantName = "Buyer Rest" };
+        var supplierUser = new ApplicationUser { Email = "supp@test.ng", FullName = "Supplier", PhoneNumber = "+2348000000001", Role = UserRole.Supplier };
+        var supplier = new SupplierProfile { User = supplierUser, BusinessName = "Farm" };
+        var intruder = new ApplicationUser { Email = "intruder@test.ng", FullName = "Intruder", PhoneNumber = "+2348000000002", Role = UserRole.Restaurant };
+
+        var product = new Product
+        {
+            SupplierProfile = supplier,
+            Title = "Broilers",
+            PricePerUnit = 5000,
+            AvailableQuantity = 100,
+            MinimumOrderQuantity = 5,
+            Unit = "Bird"
+        };
+
+        var order = new Order
+        {
+            OrderNumber = "LL-TEST-001",
+            RestaurantProfile = restaurant,
+            Product = product,
+            Quantity = 10,
+            UnitPriceAtOrder = 5000,
+            TotalAmount = 50000,
+            Status = OrderStatus.Dispatched,
+            DeliveryAddress = "Test Address"
+        };
+
+        var dispute = new Dispute
+        {
+            Order = order,
+            RaisedByUserId = buyer.Id,
+            Reason = "Goods arrived late",
+            Description = "The driver arrived 4 hours late with thawed cuts",
+            Status = DisputeStatus.Pending
+        };
+
+        context.Users.AddRange(buyer, supplierUser, intruder);
+        context.RestaurantProfiles.Add(restaurant);
+        context.SupplierProfiles.Add(supplier);
+        context.Products.Add(product);
+        context.Orders.Add(order);
+        context.Disputes.Add(dispute);
+        await context.SaveChangesAsync();
+
+        // Intruder tries to read the dispute
+        var act = async () => await disputeService.GetDisputeByOrderIdAsync(order.Id, intruder.Id, UserRole.Restaurant.ToString());
+
+        await act.Should().ThrowAsync<UnauthorizedAccessException>()
+            .WithMessage("*You are not authorized to view this dispute*");
+    }
+
+    [Fact]
+    public async Task GetDisputeByOrderId_AuthorizedRestaurant_CanViewDispute()
+    {
+        using var context = GetInMemoryDbContext();
+        var commissionService = new CommissionService(context);
+        var disputeService = new DisputeService(context, commissionService);
+
+        var buyer = new ApplicationUser { Email = "buyer2@test.ng", FullName = "Buyer 2", PhoneNumber = "+2348000000000", Role = UserRole.Restaurant };
+        var restaurant = new RestaurantProfile { User = buyer, RestaurantName = "Buyer Rest 2" };
+        var supplierUser = new ApplicationUser { Email = "supp2@test.ng", FullName = "Supplier 2", PhoneNumber = "+2348000000001", Role = UserRole.Supplier };
+        var supplier = new SupplierProfile { User = supplierUser, BusinessName = "Farm 2" };
+
+        var product = new Product
+        {
+            SupplierProfile = supplier,
+            Title = "Catfish",
+            PricePerUnit = 3000,
+            AvailableQuantity = 100,
+            MinimumOrderQuantity = 5,
+            Unit = "Kg"
+        };
+
+        var order = new Order
+        {
+            OrderNumber = "LL-TEST-002",
+            RestaurantProfile = restaurant,
+            Product = product,
+            Quantity = 10,
+            UnitPriceAtOrder = 3000,
+            TotalAmount = 30000,
+            Status = OrderStatus.Dispatched,
+            DeliveryAddress = "Test Address"
+        };
+
+        var dispute = new Dispute
+        {
+            Order = order,
+            RaisedByUserId = buyer.Id,
+            Reason = "Short cargo",
+            Description = "10kg ordered, only 7kg received",
+            Status = DisputeStatus.Pending
+        };
+
+        context.Users.AddRange(buyer, supplierUser);
+        context.RestaurantProfiles.Add(restaurant);
+        context.SupplierProfiles.Add(supplier);
+        context.Products.Add(product);
+        context.Orders.Add(order);
+        context.Disputes.Add(dispute);
+        await context.SaveChangesAsync();
+
+        // Restaurant buyer views dispute
+        var result = await disputeService.GetDisputeByOrderIdAsync(order.Id, buyer.Id, UserRole.Restaurant.ToString());
+        result.Should().NotBeNull();
+        result!.Reason.Should().Be("Short cargo");
+    }
 }

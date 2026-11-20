@@ -20,12 +20,21 @@ public class AdminService : IAdminService
 
     public async Task<AdminDashboardMetricsDto> GetDashboardMetricsAsync()
     {
-        var orders = await _context.Orders.AsNoTracking().ToListAsync();
-        var commissions = await _context.CommissionRecords.AsNoTracking().ToListAsync();
         var currentRate = await _commissionService.GetCurrentCommissionRateAsync();
 
-        var totalVolume = orders.Where(o => o.Status == OrderStatus.Completed).Sum(o => o.TotalAmount);
-        var totalCommission = commissions.Sum(c => c.CommissionAmount);
+        var totalVolume = await _context.Orders
+            .Where(o => o.Status == OrderStatus.Completed)
+            .SumAsync(o => (decimal?)o.TotalAmount) ?? 0m;
+
+        var totalCommission = await _context.CommissionRecords
+            .SumAsync(c => (decimal?)c.CommissionAmount) ?? 0m;
+
+        var totalOrders = await _context.Orders.CountAsync();
+        var completedOrders = await _context.Orders.CountAsync(o => o.Status == OrderStatus.Completed);
+        var pendingOrders = await _context.Orders.CountAsync(o => o.Status == OrderStatus.Submitted);
+        var dispatchedOrders = await _context.Orders.CountAsync(o => o.Status == OrderStatus.Dispatched);
+        var disputedOrders = await _context.Orders.CountAsync(o => o.Status == OrderStatus.Disputed);
+        var cancelledOrders = await _context.Orders.CountAsync(o => o.Status == OrderStatus.Cancelled || o.Status == OrderStatus.Rejected);
 
         var suppliersCount = await _context.SupplierProfiles.CountAsync();
         var restaurantsCount = await _context.RestaurantProfiles.CountAsync();
@@ -36,12 +45,12 @@ public class AdminService : IAdminService
             TotalTransactionVolume = totalVolume,
             TotalCommissionRevenue = totalCommission,
             CurrentCommissionRate = currentRate,
-            TotalOrdersCount = orders.Count,
-            CompletedOrdersCount = orders.Count(o => o.Status == OrderStatus.Completed),
-            PendingOrdersCount = orders.Count(o => o.Status == OrderStatus.Submitted),
-            DispatchedOrdersCount = orders.Count(o => o.Status == OrderStatus.Dispatched),
-            DisputedOrdersCount = orders.Count(o => o.Status == OrderStatus.Disputed),
-            CancelledOrdersCount = orders.Count(o => o.Status == OrderStatus.Cancelled || o.Status == OrderStatus.Rejected),
+            TotalOrdersCount = totalOrders,
+            CompletedOrdersCount = completedOrders,
+            PendingOrdersCount = pendingOrders,
+            DispatchedOrdersCount = dispatchedOrders,
+            DisputedOrdersCount = disputedOrders,
+            CancelledOrdersCount = cancelledOrders,
             TotalSuppliersCount = suppliersCount,
             TotalRestaurantsCount = restaurantsCount,
             ActiveProductsCount = activeProducts
@@ -52,18 +61,28 @@ public class AdminService : IAdminService
     {
         var suppliers = await _context.SupplierProfiles
             .Include(s => s.User)
-            .Include(s => s.Products)
-                .ThenInclude(p => p.Orders)
-                    .ThenInclude(o => o.CommissionRecord)
             .AsNoTracking()
+            .Select(s => new
+            {
+                Profile = s,
+                User = s.User,
+                ProductCount = s.Products.Count,
+                CompletedOrders = _context.Orders
+                    .Where(o => o.Product.SupplierProfileId == s.Id && o.Status == OrderStatus.Completed)
+                    .Select(o => new
+                    {
+                        o.TotalAmount,
+                        Commission = o.CommissionRecord != null ? o.CommissionRecord.CommissionAmount : 0m
+                    })
+                    .ToList()
+            })
             .ToListAsync();
 
-        return suppliers.Select(s =>
+        return suppliers.Select(item =>
         {
-            var allSupplierOrders = s.Products.SelectMany(p => p.Orders).ToList();
-            var completedOrders = allSupplierOrders.Where(o => o.Status == OrderStatus.Completed).ToList();
-            var grossSales = completedOrders.Sum(o => o.TotalAmount);
-            var commissionDeducted = completedOrders.Where(o => o.CommissionRecord != null).Sum(o => o.CommissionRecord!.CommissionAmount);
+            var s = item.Profile;
+            var grossSales = item.CompletedOrders.Sum(o => o.TotalAmount);
+            var commissionDeducted = item.CompletedOrders.Sum(o => o.Commission);
             var netEarnings = grossSales - commissionDeducted;
 
             return new SupplierSummaryDto
@@ -71,16 +90,16 @@ public class AdminService : IAdminService
                 Id = s.Id,
                 UserId = s.UserId,
                 BusinessName = s.BusinessName,
-                ContactPerson = s.User.FullName,
-                Email = s.User.Email,
-                Phone = s.User.PhoneNumber,
+                ContactPerson = item.User.FullName,
+                Email = item.User.Email,
+                Phone = item.User.PhoneNumber,
                 Location = s.FarmLocation,
                 State = s.State,
                 DeliveryCoverage = s.DeliveryCoverage,
                 IsApproved = s.IsApproved,
-                IsActive = s.User.IsActive,
-                ProductCount = s.Products.Count,
-                TotalOrdersFulfilled = completedOrders.Count,
+                IsActive = item.User.IsActive,
+                ProductCount = item.ProductCount,
+                TotalOrdersFulfilled = item.CompletedOrders.Count,
                 TotalGrossSales = grossSales,
                 TotalCommissionDeducted = commissionDeducted,
                 TotalNetEarnings = netEarnings,
@@ -93,31 +112,31 @@ public class AdminService : IAdminService
     {
         var restaurants = await _context.RestaurantProfiles
             .Include(r => r.User)
-            .Include(r => r.Orders)
             .AsNoTracking()
+            .Select(r => new
+            {
+                Profile = r,
+                User = r.User,
+                TotalOrdersPlaced = r.Orders.Count,
+                TotalSpend = r.Orders.Where(o => o.Status == OrderStatus.Completed).Sum(o => (decimal?)o.TotalAmount) ?? 0m
+            })
             .ToListAsync();
 
-        return restaurants.Select(r =>
+        return restaurants.Select(item => new RestaurantSummaryDto
         {
-            var totalOrders = r.Orders.Count;
-            var totalSpend = r.Orders.Where(o => o.Status == OrderStatus.Completed).Sum(o => o.TotalAmount);
-
-            return new RestaurantSummaryDto
-            {
-                Id = r.Id,
-                UserId = r.UserId,
-                RestaurantName = r.RestaurantName,
-                ContactPerson = r.ContactPerson,
-                Email = r.User.Email,
-                Phone = r.User.PhoneNumber,
-                City = r.City,
-                State = r.State,
-                Address = r.BusinessAddress,
-                IsActive = r.User.IsActive,
-                TotalOrdersPlaced = totalOrders,
-                TotalSpend = totalSpend,
-                CreatedAt = r.CreatedAt
-            };
+            Id = item.Profile.Id,
+            UserId = item.Profile.UserId,
+            RestaurantName = item.Profile.RestaurantName,
+            ContactPerson = item.Profile.ContactPerson,
+            Email = item.User.Email,
+            Phone = item.User.PhoneNumber,
+            City = item.Profile.City,
+            State = item.Profile.State,
+            Address = item.Profile.BusinessAddress,
+            IsActive = item.User.IsActive,
+            TotalOrdersPlaced = item.TotalOrdersPlaced,
+            TotalSpend = item.TotalSpend,
+            CreatedAt = item.Profile.CreatedAt
         });
     }
 

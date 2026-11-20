@@ -48,7 +48,10 @@ public class DisputesController : ControllerBase
     [HttpGet("order/{orderId:guid}")]
     public async Task<ActionResult<DisputeDto>> GetDisputeByOrderId(Guid orderId)
     {
-        var dispute = await _disputeService.GetDisputeByOrderIdAsync(orderId);
+        var userId = GetUserId();
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? User.FindFirstValue("role") ?? string.Empty;
+
+        var dispute = await _disputeService.GetDisputeByOrderIdAsync(orderId, userId, role);
         if (dispute == null)
         {
             return NotFound("No dispute found for this order.");
