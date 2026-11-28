@@ -1,6 +1,7 @@
 using LivestockLink.Core.DTOs;
 using LivestockLink.Core.Entities;
 using LivestockLink.Core.Enums;
+using LivestockLink.Core.Exceptions;
 using LivestockLink.Core.Interfaces;
 using LivestockLink.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -11,11 +12,13 @@ public class OrderService : IOrderService
 {
     private readonly ApplicationDbContext _context;
     private readonly ICommissionService _commissionService;
+    private readonly IAuditService? _auditService;
 
-    public OrderService(ApplicationDbContext context, ICommissionService commissionService)
+    public OrderService(ApplicationDbContext context, ICommissionService commissionService, IAuditService? auditService = null)
     {
         _context = context;
         _commissionService = commissionService;
+        _auditService = auditService;
     }
 
     public async Task<OrderDto> CreateOrderAsync(Guid restaurantProfileId, CreateOrderRequest request)
@@ -62,9 +65,9 @@ public class OrderService : IOrderService
         // Deduct available quantity upon order submission
         product.AvailableQuantity -= request.Quantity;
 
-        // Generate human-readable order number e.g. LL-2026-1045
-        var randomSuffix = Random.Shared.Next(1000, 9999);
-        var orderNumber = $"LL-{DateTime.UtcNow:yyyyMMdd}-{randomSuffix}";
+        // Generate collision-resistant unique order number (28 chars, within MaxLength(40))
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..16].ToUpperInvariant();
+        var orderNumber = $"LL-{DateTime.UtcNow:yyyyMMdd}-{uniqueSuffix}";
 
         // Critical: Price is snapped server-side from product entity. Client cannot tamper with price.
         var unitPrice = product.PricePerUnit;
@@ -97,7 +100,18 @@ public class OrderService : IOrderService
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw new InvalidOperationException("The product inventory was modified concurrently by another transaction. Please refresh and try again.");
+            throw new ConcurrencyConflictException("The product inventory was modified concurrently by another transaction. Please refresh and try again.");
+        }
+
+        if (_auditService != null)
+        {
+            await _auditService.LogAsync(
+                restaurant.UserId,
+                restaurant.User?.Email ?? string.Empty,
+                "CreateOrder",
+                "Order",
+                order.Id.ToString(),
+                $"Created order {order.OrderNumber} for {order.Quantity} units of {product.Title}");
         }
 
         return MapToDto(order);
@@ -197,6 +211,18 @@ public class OrderService : IOrderService
         order.Product.AvailableQuantity += order.Quantity;
 
         await _context.SaveChangesAsync();
+
+        if (_auditService != null)
+        {
+            await _auditService.LogAsync(
+                order.RestaurantProfile.UserId,
+                order.RestaurantProfile.User?.Email ?? string.Empty,
+                "CancelOrder",
+                "Order",
+                order.Id.ToString(),
+                $"Cancelled order {order.OrderNumber}. Reason: {order.CancellationReason}");
+        }
+
         return MapToDto(order);
     }
 
@@ -222,6 +248,18 @@ public class OrderService : IOrderService
         order.AcceptedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync();
+
+        if (_auditService != null)
+        {
+            await _auditService.LogAsync(
+                order.Product.SupplierProfile.UserId,
+                order.Product.SupplierProfile.User?.Email ?? string.Empty,
+                "AcceptOrder",
+                "Order",
+                order.Id.ToString(),
+                $"Accepted order {order.OrderNumber}");
+        }
+
         return MapToDto(order);
     }
 
@@ -250,6 +288,18 @@ public class OrderService : IOrderService
         order.Product.AvailableQuantity += order.Quantity;
 
         await _context.SaveChangesAsync();
+
+        if (_auditService != null)
+        {
+            await _auditService.LogAsync(
+                order.Product.SupplierProfile.UserId,
+                order.Product.SupplierProfile.User?.Email ?? string.Empty,
+                "RejectOrder",
+                "Order",
+                order.Id.ToString(),
+                $"Rejected order {order.OrderNumber}. Reason: {order.RejectionReason}");
+        }
+
         return MapToDto(order);
     }
 
@@ -276,6 +326,18 @@ public class OrderService : IOrderService
         order.DispatchedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync();
+
+        if (_auditService != null)
+        {
+            await _auditService.LogAsync(
+                order.Product.SupplierProfile.UserId,
+                order.Product.SupplierProfile.User?.Email ?? string.Empty,
+                "DispatchOrder",
+                "Order",
+                order.Id.ToString(),
+                $"Dispatched order {order.OrderNumber}");
+        }
+
         return MapToDto(order);
     }
 
@@ -320,6 +382,17 @@ public class OrderService : IOrderService
             if (transaction != null)
             {
                 await transaction.CommitAsync();
+            }
+
+            if (_auditService != null)
+            {
+                await _auditService.LogAsync(
+                    order.RestaurantProfile.UserId,
+                    order.RestaurantProfile.User?.Email ?? string.Empty,
+                    "ConfirmDelivery",
+                    "Order",
+                    order.Id.ToString(),
+                    $"Confirmed delivery for order {order.OrderNumber}; commission {commission.CommissionAmount:F2} recorded");
             }
 
             return MapToDto(order);

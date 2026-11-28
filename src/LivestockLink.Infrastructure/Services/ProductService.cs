@@ -96,7 +96,18 @@ public class ProductService : IProductService
     {
         var product = await _context.Products
             .Include(p => p.SupplierProfile)
-            .FirstOrDefaultAsync(p => p.Id == productId);
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == productId && p.IsActive && p.SupplierProfile.IsApproved);
+
+        return product != null ? MapToDto(product) : null;
+    }
+
+    public async Task<ProductDto?> GetSupplierProductByIdAsync(Guid supplierProfileId, Guid productId)
+    {
+        var product = await _context.Products
+            .Include(p => p.SupplierProfile)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == productId && p.SupplierProfileId == supplierProfileId);
 
         return product != null ? MapToDto(product) : null;
     }

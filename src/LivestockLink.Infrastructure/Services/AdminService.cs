@@ -11,11 +11,13 @@ public class AdminService : IAdminService
 {
     private readonly ApplicationDbContext _context;
     private readonly ICommissionService _commissionService;
+    private readonly IAuditService? _auditService;
 
-    public AdminService(ApplicationDbContext context, ICommissionService commissionService)
+    public AdminService(ApplicationDbContext context, ICommissionService commissionService, IAuditService? auditService = null)
     {
         _context = context;
         _commissionService = commissionService;
+        _auditService = auditService;
     }
 
     public async Task<AdminDashboardMetricsDto> GetDashboardMetricsAsync()
@@ -147,6 +149,18 @@ public class AdminService : IAdminService
 
         supplier.IsApproved = isApproved;
         await _context.SaveChangesAsync();
+
+        if (_auditService != null)
+        {
+            await _auditService.LogAsync(
+                null,
+                string.Empty,
+                isApproved ? "ApproveSupplier" : "SuspendSupplier",
+                "SupplierProfile",
+                supplierProfileId.ToString(),
+                $"Supplier {supplier.BusinessName} approval set to {isApproved}");
+        }
+
         return true;
     }
 
@@ -157,6 +171,18 @@ public class AdminService : IAdminService
 
         user.IsActive = isActive;
         await _context.SaveChangesAsync();
+
+        if (_auditService != null)
+        {
+            await _auditService.LogAsync(
+                userId,
+                user.Email,
+                isActive ? "ActivateUser" : "DeactivateUser",
+                "User",
+                userId.ToString(),
+                $"User {user.Email} active status set to {isActive}");
+        }
+
         return true;
     }
 }

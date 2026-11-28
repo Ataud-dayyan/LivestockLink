@@ -10,12 +10,14 @@ namespace LivestockLink.Infrastructure.Services;
 public class CommissionService : ICommissionService
 {
     private readonly ApplicationDbContext _context;
+    private readonly IAuditService? _auditService;
     public const string PlatformCommissionKey = "PlatformCommissionPercentage";
     public const decimal DefaultCommissionRate = 5.0m; // 5% default
 
-    public CommissionService(ApplicationDbContext context)
+    public CommissionService(ApplicationDbContext context, IAuditService? auditService = null)
     {
         _context = context;
+        _auditService = auditService;
     }
 
     public async Task<CommissionRecord> CalculateAndRecordCommissionAsync(Guid orderId)
@@ -114,6 +116,18 @@ public class CommissionService : ICommissionService
         }
 
         await _context.SaveChangesAsync();
+
+        if (_auditService != null)
+        {
+            await _auditService.LogAsync(
+                null,
+                string.Empty,
+                "UpdateCommissionRate",
+                "PlatformSetting",
+                PlatformCommissionKey,
+                $"Platform commission rate updated to {newPercentage:F2}%");
+        }
+
         return newPercentage;
     }
 

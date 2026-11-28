@@ -11,11 +11,13 @@ public class DisputeService : IDisputeService
 {
     private readonly ApplicationDbContext _context;
     private readonly ICommissionService _commissionService;
+    private readonly IAuditService? _auditService;
 
-    public DisputeService(ApplicationDbContext context, ICommissionService commissionService)
+    public DisputeService(ApplicationDbContext context, ICommissionService commissionService, IAuditService? auditService = null)
     {
         _context = context;
         _commissionService = commissionService;
+        _auditService = auditService;
     }
 
     public async Task<DisputeDto> RaiseDisputeAsync(Guid restaurantProfileId, Guid orderId, CreateDisputeRequest request)
@@ -55,6 +57,17 @@ public class DisputeService : IDisputeService
         _context.Disputes.Add(dispute);
         await _context.SaveChangesAsync();
 
+        if (_auditService != null)
+        {
+            await _auditService.LogAsync(
+                order.RestaurantProfile.UserId,
+                order.RestaurantProfile.User?.Email ?? string.Empty,
+                "RaiseDispute",
+                "Dispute",
+                dispute.Id.ToString(),
+                $"Raised dispute for order {order.OrderNumber}: {dispute.Reason}");
+        }
+
         return MapToDto(dispute, order.OrderNumber);
     }
 
@@ -77,6 +90,21 @@ public class DisputeService : IDisputeService
             if (dispute == null)
             {
                 throw new KeyNotFoundException("Dispute record not found.");
+            }
+
+            if (dispute.Status != DisputeStatus.Pending)
+            {
+                throw new InvalidOperationException($"Dispute has already been resolved with status '{dispute.Status}'.");
+            }
+
+            if (dispute.Order.Status != OrderStatus.Disputed)
+            {
+                throw new InvalidOperationException($"Cannot resolve dispute for order in '{dispute.Order.Status}' status.");
+            }
+
+            if (request.Status == DisputeStatus.Pending)
+            {
+                throw new ArgumentException("Resolution status cannot be Pending.");
             }
 
             dispute.Status = request.Status;
@@ -114,6 +142,17 @@ public class DisputeService : IDisputeService
             if (transaction != null)
             {
                 await transaction.CommitAsync();
+            }
+
+            if (_auditService != null)
+            {
+                await _auditService.LogAsync(
+                    adminUserId,
+                    string.Empty,
+                    "ResolveDispute",
+                    "Dispute",
+                    dispute.Id.ToString(),
+                    $"Resolved dispute for order {dispute.Order.OrderNumber} with status {dispute.Status}");
             }
 
             return MapToDto(dispute, dispute.Order.OrderNumber);

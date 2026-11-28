@@ -49,6 +49,25 @@ public class ProductsController : ControllerBase
         return Ok(products);
     }
 
+    [HttpGet("my-listings/{id:guid}")]
+    [Authorize(Roles = "Supplier")]
+    public async Task<ActionResult<ProductDto>> GetMyListingById(Guid id)
+    {
+        var profileId = GetProfileId();
+        if (profileId == Guid.Empty)
+        {
+            return Unauthorized("Supplier profile not associated with account.");
+        }
+
+        var product = await _productService.GetSupplierProductByIdAsync(profileId, id);
+        if (product == null)
+        {
+            return NotFound("Product listing not found.");
+        }
+
+        return Ok(product);
+    }
+
     [HttpPost]
     [Authorize(Roles = "Supplier")]
     public async Task<ActionResult<ProductDto>> CreateProduct([FromBody] CreateProductRequest request)

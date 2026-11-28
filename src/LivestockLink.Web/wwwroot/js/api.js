@@ -121,6 +121,28 @@ const API = {
       .replace(/'/g, '&#39;');
   },
 
+  sanitizeUrl(url, fallback = '') {
+    if (!url) return fallback;
+    const trimmed = String(url).trim();
+    if (!trimmed) return fallback;
+
+    // Allow relative paths (e.g. /images/...) but reject protocol-relative URLs (//evil.com or /\)
+    if (/^\/(?![\/\\])/.test(trimmed)) {
+      return this.escapeHtml(trimmed);
+    }
+
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return this.escapeHtml(trimmed);
+      }
+    } catch {
+      return fallback;
+    }
+
+    return fallback;
+  },
+
   // Date Formatter
   formatDate(dateString) {
     if (!dateString) return 'N/A';

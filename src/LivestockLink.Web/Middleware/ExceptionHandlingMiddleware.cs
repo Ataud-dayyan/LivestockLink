@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using LivestockLink.Core.Exceptions;
+using Microsoft.EntityFrameworkCore;
 
 namespace LivestockLink.Web.Middleware;
 
@@ -33,6 +35,8 @@ public class ExceptionHandlingMiddleware
 
         var (statusCode, message) = exception switch
         {
+            ConcurrencyConflictException => (HttpStatusCode.Conflict, exception.Message),
+            DbUpdateConcurrencyException => (HttpStatusCode.Conflict, "A concurrency conflict occurred. The resource was modified by another operation. Please refresh and try again."),
             ArgumentException or ArgumentOutOfRangeException => (HttpStatusCode.BadRequest, exception.Message),
             KeyNotFoundException => (HttpStatusCode.NotFound, exception.Message),
             UnauthorizedAccessException => (HttpStatusCode.Forbidden, exception.Message),

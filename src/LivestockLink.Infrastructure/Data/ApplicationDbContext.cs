@@ -128,6 +128,7 @@ public class ApplicationDbContext : DbContext
             entity.HasIndex(d => d.OrderId).IsUnique();
             entity.HasIndex(d => d.Status);
             entity.HasIndex(d => d.RaisedAt);
+            entity.Property(d => d.Status).IsConcurrencyToken();
             entity.Property(d => d.Reason).HasMaxLength(150).IsRequired();
             entity.Property(d => d.Description).HasMaxLength(2000).IsRequired();
         });

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using LivestockLink.Core.Enums;
 
 namespace LivestockLink.Core.Entities;
@@ -13,6 +14,7 @@ public class Dispute
     public string Reason { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     
+    [ConcurrencyCheck]
     public DisputeStatus Status { get; set; } = DisputeStatus.Pending;
     public string? ResolutionNotes { get; set; }
     public Guid? ResolvedByUserId { get; set; }

@@ -188,7 +188,7 @@ async function renderRestaurantDashboard() {
       <div class="page-header">
         <div>
           <h1 class="page-title">Restaurant Buyer Dashboard</h1>
-          <div class="page-subtitle">Welcome back, ${currentUser.profileName || currentUser.fullName}</div>
+          <div class="page-subtitle">Welcome back, ${API.escapeHtml(currentUser.profileName || currentUser.fullName)}</div>
         </div>
         <button class="btn btn-primary" onclick="navigateTo('restaurant-catalogue')">
           🛒 Browse Marketplace
@@ -256,7 +256,7 @@ async function renderRestaurantDashboard() {
       </div>
     `;
   } catch (err) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${err.message}</div></div>`;
+    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
   }
 }
 
@@ -368,7 +368,7 @@ async function loadCatalogueProducts() {
 
     grid.innerHTML = products.map(p => `
       <div class="product-card">
-        <img src="${p.imageUrl || 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'}" alt="${API.escapeHtml(p.title)}" class="product-img" onerror="this.src='https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'">
+        <img src="${API.sanitizeUrl(p.imageUrl, 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600')}" alt="${API.escapeHtml(p.title)}" class="product-img" onerror="this.src='https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'">
         <div class="product-body">
           <div class="product-meta">
             <span class="category-badge">${API.escapeHtml(p.categoryName)}</span>
@@ -393,7 +393,7 @@ async function loadCatalogueProducts() {
       </div>
     `).join('');
   } catch (err) {
-    grid.innerHTML = `<div style="grid-column: 1/-1;" class="empty-state"><div class="empty-desc">${err.message}</div></div>`;
+    grid.innerHTML = `<div style="grid-column: 1/-1;" class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
   }
 }
 
@@ -407,7 +407,7 @@ async function openOrderModal(productId) {
 
     const contentHtml = `
       <div style="display: flex; gap: 1.25rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
-        <img src="${product.imageUrl || 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'}" style="width: 140px; height: 110px; object-fit: cover; border-radius: var(--radius-sm);" onerror="this.src='https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'">
+        <img src="${API.sanitizeUrl(product.imageUrl, 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600')}" style="width: 140px; height: 110px; object-fit: cover; border-radius: var(--radius-sm);" onerror="this.src='https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'">
         <div style="flex: 1;">
           <h4 style="font-size: 1.15rem; font-weight: 700; margin-bottom: 0.25rem;">${API.escapeHtml(product.title)}</h4>
           <div style="font-size: 0.85rem; color: var(--slate-600); margin-bottom: 0.25rem;">Supplier: <strong>${API.escapeHtml(product.supplierName)}</strong></div>
@@ -591,7 +591,7 @@ async function renderRestaurantOrders() {
       </div>
     `;
   } catch (err) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${err.message}</div></div>`;
+    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
   }
 }
 
@@ -828,7 +828,7 @@ async function renderSupplierDashboard() {
       <div class="page-header">
         <div>
           <h1 class="page-title">Supplier Operations & Revenue</h1>
-          <div class="page-subtitle">${currentUser.profileName || currentUser.fullName} — Livestock & Agro Fulfillment</div>
+          <div class="page-subtitle">${API.escapeHtml(currentUser.profileName || currentUser.fullName)} — Livestock & Agro Fulfillment</div>
         </div>
         <div style="display: flex; gap: 0.5rem;">
           <button class="btn btn-primary" onclick="openAddProductModal()">+ Add New Listing</button>
@@ -902,7 +902,7 @@ async function renderSupplierDashboard() {
       </div>
     `;
   } catch (err) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${err.message}</div></div>`;
+    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
   }
 }
 
@@ -944,18 +944,18 @@ async function renderSupplierProducts() {
                 <tr>
                   <td>
                     <div style="display: flex; align-items: center; gap: 0.75rem;">
-                      <img src="${p.imageUrl || 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=100'}" style="width: 44px; height: 44px; border-radius: var(--radius-sm); object-fit: cover;" onerror="this.src='https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=100'">
+                      <img src="${API.sanitizeUrl(p.imageUrl, 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=100')}" style="width: 44px; height: 44px; border-radius: var(--radius-sm); object-fit: cover;" onerror="this.src='https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=100'">
                       <div>
-                        <strong>${p.title}</strong>
+                        <strong>${API.escapeHtml(p.title)}</strong>
                       </div>
                     </div>
                   </td>
-                  <td><span class="category-badge">${p.categoryName}</span></td>
-                  <td><span class="product-form-badge">${p.productFormName}</span></td>
-                  <td><strong>${API.formatNaira(p.pricePerUnit)}</strong> / ${p.unit}</td>
-                  <td>${p.availableQuantity} ${p.unit}</td>
-                  <td>${p.minimumOrderQuantity} ${p.unit}</td>
-                  <td><small>${p.deliveryCoverage}</small></td>
+                  <td><span class="category-badge">${API.escapeHtml(p.categoryName)}</span></td>
+                  <td><span class="product-form-badge">${API.escapeHtml(p.productFormName)}</span></td>
+                  <td><strong>${API.formatNaira(p.pricePerUnit)}</strong> / ${API.escapeHtml(p.unit)}</td>
+                  <td>${p.availableQuantity} ${API.escapeHtml(p.unit)}</td>
+                  <td>${p.minimumOrderQuantity} ${API.escapeHtml(p.unit)}</td>
+                  <td><small>${API.escapeHtml(p.deliveryCoverage)}</small></td>
                   <td>
                     <span class="badge ${p.isActive ? 'badge-completed' : 'badge-cancelled'}">
                       ${p.isActive ? 'Active' : 'Inactive'}
@@ -963,10 +963,10 @@ async function renderSupplierProducts() {
                   </td>
                   <td>
                     <div style="display: flex; gap: 0.35rem;">
-                      <button class="btn btn-secondary btn-sm" onclick="toggleProductActive('${p.id}')">
+                      <button class="btn btn-secondary btn-sm" onclick="toggleProductActive('${API.escapeHtml(p.id)}')">
                         ${p.isActive ? 'Deactivate' : 'Activate'}
                       </button>
-                      <button class="btn btn-secondary btn-sm" onclick="openEditProductModal('${p.id}')">Edit</button>
+                      <button class="btn btn-secondary btn-sm" onclick="openEditProductModal('${API.escapeHtml(p.id)}')">Edit</button>
                     </div>
                   </td>
                 </tr>
@@ -977,7 +977,7 @@ async function renderSupplierProducts() {
       </div>
     `;
   } catch (err) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${err.message}</div></div>`;
+    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
   }
 }
 
@@ -1098,13 +1098,13 @@ async function handleAddProductSubmit(e) {
 // Edit Product Modal
 async function openEditProductModal(productId) {
   try {
-    const p = await API.get(`/api/products/${productId}`);
+    const p = await API.get(`/api/products/my-listings/${encodeURIComponent(productId)}`);
 
     const contentHtml = `
-      <form onsubmit="handleEditProductSubmit(event, '${productId}')">
+      <form onsubmit="handleEditProductSubmit(event, '${API.escapeHtml(productId)}')">
         <div class="form-group">
           <label class="form-label">Product Title</label>
-          <input type="text" id="edit-title" class="form-control" value="${p.title}" required>
+          <input type="text" id="edit-title" class="form-control" value="${API.escapeHtml(p.title)}" required>
         </div>
 
         <div class="form-row">
@@ -1133,7 +1133,7 @@ async function openEditProductModal(productId) {
         <div class="form-row">
           <div class="form-col form-group">
             <label class="form-label">Pricing Unit</label>
-            <input type="text" id="edit-unit" class="form-control" value="${p.unit}" required>
+            <input type="text" id="edit-unit" class="form-control" value="${API.escapeHtml(p.unit)}" required>
           </div>
           <div class="form-col form-group">
             <label class="form-label">Price per Unit (₦)</label>
@@ -1154,12 +1154,12 @@ async function openEditProductModal(productId) {
 
         <div class="form-group">
           <label class="form-label">Delivery Coverage</label>
-          <input type="text" id="edit-coverage" class="form-control" value="${p.deliveryCoverage}" required>
+          <input type="text" id="edit-coverage" class="form-control" value="${API.escapeHtml(p.deliveryCoverage)}" required>
         </div>
 
         <div class="form-group">
           <label class="form-label">Description</label>
-          <textarea id="edit-desc" class="form-control" rows="3">${p.description || ''}</textarea>
+          <textarea id="edit-desc" class="form-control" rows="3">${API.escapeHtml(p.description || '')}</textarea>
         </div>
 
         <div class="form-group">
@@ -1278,7 +1278,7 @@ async function renderSupplierOrders() {
       </div>
     `;
   } catch (err) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${err.message}</div></div>`;
+    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
   }
 }
 
@@ -1458,7 +1458,7 @@ async function renderAdminDashboard() {
       </div>
     `;
   } catch (err) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${err.message}</div></div>`;
+    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
   }
 }
 
@@ -1528,7 +1528,7 @@ async function renderAdminOrders() {
       </div>
     `;
   } catch (err) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${err.message}</div></div>`;
+    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
   }
 }
 
@@ -1573,7 +1573,7 @@ async function renderAdminDisputes() {
                   <td><small>${API.escapeHtml(d.resolutionNotes) || 'Pending review'}</small></td>
                   <td>
                     ${d.status === 'Pending' ? `
-                      <button class="btn btn-primary btn-sm" onclick="openResolveDisputeModal('${d.id}', '${d.orderNumber}')">Resolve</button>
+                      <button class="btn btn-primary btn-sm js-resolve-dispute" data-dispute-id="${API.escapeHtml(d.id)}" data-order-number="${API.escapeHtml(d.orderNumber)}">Resolve</button>
                     ` : `
                       <span style="font-size: 0.75rem; color: var(--slate-500); font-weight:600;">Resolved</span>
                     `}
@@ -1585,14 +1585,20 @@ async function renderAdminDisputes() {
         </div>
       </div>
     `;
+
+    container.querySelectorAll('.js-resolve-dispute').forEach(btn => {
+      btn.addEventListener('click', () => {
+        openResolveDisputeModal(btn.dataset.disputeId, btn.dataset.orderNumber);
+      });
+    });
   } catch (err) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${err.message}</div></div>`;
+    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
   }
 }
 
 function openResolveDisputeModal(disputeId, orderNumber) {
   const contentHtml = `
-    <form onsubmit="handleResolveDisputeSubmit(event, '${disputeId}')">
+    <form id="resolve-dispute-form">
       <div class="form-group">
         <label class="form-label">Resolution Decision</label>
         <select id="resolve-status" class="form-control" required>
@@ -1612,6 +1618,9 @@ function openResolveDisputeModal(disputeId, orderNumber) {
     </form>
   `;
   openAppModal(`Resolve Dispute: ${orderNumber}`, contentHtml);
+  document.getElementById('resolve-dispute-form').addEventListener('submit', (e) => {
+    handleResolveDisputeSubmit(e, disputeId);
+  });
 }
 
 async function handleResolveDisputeSubmit(e, disputeId) {
@@ -1689,7 +1698,7 @@ async function renderAdminSuppliers() {
       </div>
     `;
   } catch (err) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${err.message}</div></div>`;
+    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
   }
 }
 
@@ -1753,6 +1762,6 @@ async function renderAdminRestaurants() {
       </div>
     `;
   } catch (err) {
-    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${err.message}</div></div>`;
+    container.innerHTML = `<div class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
   }
 }

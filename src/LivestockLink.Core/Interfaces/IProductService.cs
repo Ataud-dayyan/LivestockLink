@@ -6,6 +6,7 @@ public interface IProductService
 {
     Task<IEnumerable<ProductDto>> GetProductsAsync(ProductFilterRequest? filter);
     Task<ProductDto?> GetProductByIdAsync(Guid productId);
+    Task<ProductDto?> GetSupplierProductByIdAsync(Guid supplierProfileId, Guid productId);
     Task<IEnumerable<ProductDto>> GetSupplierProductsAsync(Guid supplierProfileId);
     Task<ProductDto> CreateProductAsync(Guid supplierProfileId, CreateProductRequest request);
     Task<ProductDto> UpdateProductAsync(Guid supplierProfileId, Guid productId, UpdateProductRequest request);

@@ -16,11 +16,13 @@ public class AuthService : IAuthService
 {
     private readonly ApplicationDbContext _context;
     private readonly IConfiguration _configuration;
+    private readonly IAuditService? _auditService;
 
-    public AuthService(ApplicationDbContext context, IConfiguration configuration)
+    public AuthService(ApplicationDbContext context, IConfiguration configuration, IAuditService? auditService = null)
     {
         _context = context;
         _configuration = configuration;
+        _auditService = auditService;
     }
 
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request)
@@ -93,6 +95,17 @@ public class AuthService : IAuthService
 
         var token = GenerateJwtToken(user, profileId);
 
+        if (_auditService != null)
+        {
+            await _auditService.LogAsync(
+                user.Id,
+                user.Email,
+                "Register",
+                "User",
+                user.Id.ToString(),
+                $"Registered {user.Role} account ({profileName})");
+        }
+
         return new AuthResponse
         {
             Token = token,
@@ -146,6 +159,17 @@ public class AuthService : IAuthService
         }
 
         var token = GenerateJwtToken(user, profileId);
+
+        if (_auditService != null)
+        {
+            await _auditService.LogAsync(
+                user.Id,
+                user.Email,
+                "Login",
+                "User",
+                user.Id.ToString(),
+                $"Successful login for {user.Role}");
+        }
 
         return new AuthResponse
         {
@@ -204,7 +228,11 @@ public class AuthService : IAuthService
 
     private string GenerateJwtToken(ApplicationUser user, Guid? profileId)
     {
-        var secretKey = _configuration["Jwt:Key"] ?? "LivestockLinkNigeriaSuperSecureKey2026!@#$%^&*()_+";
+        var secretKey = _configuration["Jwt:Key"];
+        if (string.IsNullOrWhiteSpace(secretKey) || secretKey.Length < 32)
+        {
+            throw new InvalidOperationException("JWT signing key 'Jwt:Key' is not configured or is shorter than 32 characters.");
+        }
         var issuer = _configuration["Jwt:Issuer"] ?? "LivestockLink";
         var audience = _configuration["Jwt:Audience"] ?? "LivestockLinkUsers";
 
