@@ -90,7 +90,7 @@ public class CommissionService : ICommissionService
         return DefaultCommissionRate;
     }
 
-    public async Task<decimal> SetCurrentCommissionRateAsync(decimal newPercentage)
+    public async Task<decimal> SetCurrentCommissionRateAsync(decimal newPercentage, Guid actorId, string actorEmail)
     {
         if (newPercentage < 0.1m || newPercentage > 50.0m)
         {
@@ -115,18 +115,20 @@ public class CommissionService : ICommissionService
             setting.UpdatedAt = DateTime.UtcNow;
         }
 
-        await _context.SaveChangesAsync();
-
+        // Stage audit BEFORE SaveChanges — committed atomically in the same transaction.
+        // actorId/actorEmail come from JWT claims in the controller (not client-supplied).
         if (_auditService != null)
         {
             await _auditService.LogAsync(
-                null,
-                string.Empty,
+                actorId == Guid.Empty ? null : actorId,
+                actorEmail,
                 "UpdateCommissionRate",
                 "PlatformSetting",
                 PlatformCommissionKey,
-                $"Platform commission rate updated to {newPercentage:F2}%");
+                $"Platform commission rate updated to {newPercentage:F2}% by admin {actorEmail}");
         }
+
+        await _context.SaveChangesAsync();
 
         return newPercentage;
     }

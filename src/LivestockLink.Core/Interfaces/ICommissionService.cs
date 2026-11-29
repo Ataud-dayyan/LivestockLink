@@ -9,5 +9,8 @@ public interface ICommissionService
     Task<CommissionRecordDto?> GetCommissionByOrderIdAsync(Guid orderId);
     Task<IEnumerable<CommissionRecordDto>> GetAllCommissionsAsync();
     Task<decimal> GetCurrentCommissionRateAsync();
-    Task<decimal> SetCurrentCommissionRateAsync(decimal newPercentage);
+
+    /// <param name="actorId">Authenticated admin's user ID (from JWT claims — not client-supplied).</param>
+    /// <param name="actorEmail">Authenticated admin's email (from JWT claims — not client-supplied).</param>
+    Task<decimal> SetCurrentCommissionRateAsync(decimal newPercentage, Guid actorId, string actorEmail);
 }

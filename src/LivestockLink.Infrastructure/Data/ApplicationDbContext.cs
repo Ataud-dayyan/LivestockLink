@@ -96,6 +96,14 @@ public class ApplicationDbContext : DbContext
             entity.Property(o => o.OrderNumber).HasMaxLength(40).IsRequired();
             entity.HasIndex(o => o.OrderNumber).IsUnique();
 
+            // Optimistic concurrency on the whole Order row via xmin (PostgreSQL system column).
+            // EF Core uses [Timestamp] / IsRowVersion() to track the RowVersion byte[].
+            // Any concurrent state transition (Accept vs Cancel) on the same row will
+            // produce a DbUpdateConcurrencyException → HTTP 409 via ExceptionHandlingMiddleware.
+            entity.Property(o => o.RowVersion)
+                  .IsRowVersion()
+                  .IsRequired();
+
             entity.HasIndex(o => o.RestaurantProfileId);
             entity.HasIndex(o => o.ProductId);
             entity.HasIndex(o => o.Status);

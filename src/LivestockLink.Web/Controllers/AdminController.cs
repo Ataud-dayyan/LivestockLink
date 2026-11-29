@@ -2,6 +2,7 @@ using LivestockLink.Core.DTOs;
 using LivestockLink.Core.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace LivestockLink.Web.Controllers;
 
@@ -17,6 +18,16 @@ public class AdminController : ControllerBase
     {
         _adminService = adminService;
         _commissionService = commissionService;
+    }
+
+    // Helper: extracts actor ID and email from JWT claims.
+    // These values come from the signed token — not from the request body.
+    private (Guid actorId, string actorEmail) GetActorIdentity()
+    {
+        var idClaim = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+        var email   = User.FindFirstValue(ClaimTypes.Email) ?? string.Empty;
+        _ = Guid.TryParse(idClaim, out var actorId);
+        return (actorId, email);
     }
 
     [HttpGet("metrics")]
@@ -43,7 +54,8 @@ public class AdminController : ControllerBase
     [HttpPost("suppliers/{id:guid}/approval")]
     public async Task<ActionResult> SetSupplierApproval(Guid id, [FromBody] SupplierApprovalRequest request)
     {
-        var result = await _adminService.SetSupplierApprovalAsync(id, request.IsApproved);
+        var (actorId, actorEmail) = GetActorIdentity();
+        var result = await _adminService.SetSupplierApprovalAsync(id, request.IsApproved, actorId, actorEmail);
         if (!result) return NotFound("Supplier not found.");
         return Ok(new { supplierId = id, isApproved = request.IsApproved });
     }
@@ -51,7 +63,8 @@ public class AdminController : ControllerBase
     [HttpPost("users/{id:guid}/status")]
     public async Task<ActionResult> SetUserStatus(Guid id, [FromBody] UserStatusUpdateRequest request)
     {
-        var result = await _adminService.SetUserActiveStatusAsync(id, request.IsActive);
+        var (actorId, actorEmail) = GetActorIdentity();
+        var result = await _adminService.SetUserActiveStatusAsync(id, request.IsActive, actorId, actorEmail);
         if (!result) return NotFound("User not found.");
         return Ok(new { userId = id, isActive = request.IsActive });
     }
@@ -78,7 +91,8 @@ public class AdminController : ControllerBase
             return BadRequest(ModelState);
         }
 
-        var newRate = await _commissionService.SetCurrentCommissionRateAsync(request.CommissionPercentage);
+        var (actorId, actorEmail) = GetActorIdentity();
+        var newRate = await _commissionService.SetCurrentCommissionRateAsync(request.CommissionPercentage, actorId, actorEmail);
         return Ok(new { commissionPercentage = newRate, message = "Commission rate successfully updated." });
     }
 }

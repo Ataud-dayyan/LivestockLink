@@ -55,8 +55,8 @@ public class DisputeService : IDisputeService
 
         order.Status = OrderStatus.Disputed;
         _context.Disputes.Add(dispute);
-        await _context.SaveChangesAsync();
 
+        // Stage audit BEFORE SaveChanges — committed atomically in the same transaction.
         if (_auditService != null)
         {
             await _auditService.LogAsync(
@@ -67,6 +67,8 @@ public class DisputeService : IDisputeService
                 dispute.Id.ToString(),
                 $"Raised dispute for order {order.OrderNumber}: {dispute.Reason}");
         }
+
+        await _context.SaveChangesAsync();
 
         return MapToDto(dispute, order.OrderNumber);
     }
@@ -139,20 +141,29 @@ public class DisputeService : IDisputeService
                 await _context.SaveChangesAsync();
             }
 
-            if (transaction != null)
-            {
-                await transaction.CommitAsync();
-            }
+            // Resolve admin email for audit: look up by ID rather than trusting any parameter.
+            var adminEmail = await _context.Users
+                .Where(u => u.Id == adminUserId)
+                .Select(u => u.Email)
+                .FirstOrDefaultAsync() ?? string.Empty;
 
+            // Stage audit BEFORE commit — written atomically within the open transaction.
             if (_auditService != null)
             {
                 await _auditService.LogAsync(
                     adminUserId,
-                    string.Empty,
+                    adminEmail,
                     "ResolveDispute",
                     "Dispute",
                     dispute.Id.ToString(),
-                    $"Resolved dispute for order {dispute.Order.OrderNumber} with status {dispute.Status}");
+                    $"Resolved dispute for order {dispute.Order.OrderNumber} with status {dispute.Status} by admin {adminEmail}");
+                // Flush the staged audit log entry within the open transaction.
+                await _context.SaveChangesAsync();
+            }
+
+            if (transaction != null)
+            {
+                await transaction.CommitAsync();
             }
 
             return MapToDto(dispute, dispute.Order.OrderNumber);

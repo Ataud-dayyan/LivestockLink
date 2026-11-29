@@ -94,15 +94,7 @@ public class OrderService : IOrderService
 
         _context.Orders.Add(order);
 
-        try
-        {
-            await _context.SaveChangesAsync();
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            throw new ConcurrencyConflictException("The product inventory was modified concurrently by another transaction. Please refresh and try again.");
-        }
-
+        // Stage audit record BEFORE SaveChangesAsync so it is part of the same transaction.
         if (_auditService != null)
         {
             await _auditService.LogAsync(
@@ -112,6 +104,15 @@ public class OrderService : IOrderService
                 "Order",
                 order.Id.ToString(),
                 $"Created order {order.OrderNumber} for {order.Quantity} units of {product.Title}");
+        }
+
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConcurrencyConflictException("The product inventory was modified concurrently by another transaction. Please refresh and try again.");
         }
 
         return MapToDto(order);
@@ -210,8 +211,7 @@ public class OrderService : IOrderService
         // Restore available quantity back to product inventory
         order.Product.AvailableQuantity += order.Quantity;
 
-        await _context.SaveChangesAsync();
-
+        // Stage audit BEFORE SaveChanges — committed atomically in the same transaction.
         if (_auditService != null)
         {
             await _auditService.LogAsync(
@@ -221,6 +221,15 @@ public class OrderService : IOrderService
                 "Order",
                 order.Id.ToString(),
                 $"Cancelled order {order.OrderNumber}. Reason: {order.CancellationReason}");
+        }
+
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConcurrencyConflictException("Order was modified concurrently by another operation. Please refresh and try again.");
         }
 
         return MapToDto(order);
@@ -247,8 +256,7 @@ public class OrderService : IOrderService
         order.SupplierNotes = request.SupplierNotes?.Trim();
         order.AcceptedAt = DateTime.UtcNow;
 
-        await _context.SaveChangesAsync();
-
+        // Stage audit BEFORE SaveChanges — committed atomically in the same transaction.
         if (_auditService != null)
         {
             await _auditService.LogAsync(
@@ -258,6 +266,15 @@ public class OrderService : IOrderService
                 "Order",
                 order.Id.ToString(),
                 $"Accepted order {order.OrderNumber}");
+        }
+
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConcurrencyConflictException("Order was modified concurrently by another operation (e.g. cancelled by buyer). Please refresh and try again.");
         }
 
         return MapToDto(order);
@@ -287,8 +304,7 @@ public class OrderService : IOrderService
         // Restore product inventory
         order.Product.AvailableQuantity += order.Quantity;
 
-        await _context.SaveChangesAsync();
-
+        // Stage audit BEFORE SaveChanges — committed atomically in the same transaction.
         if (_auditService != null)
         {
             await _auditService.LogAsync(
@@ -298,6 +314,15 @@ public class OrderService : IOrderService
                 "Order",
                 order.Id.ToString(),
                 $"Rejected order {order.OrderNumber}. Reason: {order.RejectionReason}");
+        }
+
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConcurrencyConflictException("Order was modified concurrently by another operation. Please refresh and try again.");
         }
 
         return MapToDto(order);
@@ -325,8 +350,7 @@ public class OrderService : IOrderService
         order.CourierContact = request.CourierContact.Trim();
         order.DispatchedAt = DateTime.UtcNow;
 
-        await _context.SaveChangesAsync();
-
+        // Stage audit BEFORE SaveChanges — committed atomically in the same transaction.
         if (_auditService != null)
         {
             await _auditService.LogAsync(
@@ -336,6 +360,15 @@ public class OrderService : IOrderService
                 "Order",
                 order.Id.ToString(),
                 $"Dispatched order {order.OrderNumber}");
+        }
+
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConcurrencyConflictException("Order was modified concurrently by another operation. Please refresh and try again.");
         }
 
         return MapToDto(order);
@@ -375,15 +408,11 @@ public class OrderService : IOrderService
 
             await _context.SaveChangesAsync();
 
-            // Calculate and persist commission record
+            // Calculate and persist commission record (calls its own SaveChangesAsync inside the transaction)
             var commission = await _commissionService.CalculateAndRecordCommissionAsync(order.Id);
             order.CommissionRecord = commission;
 
-            if (transaction != null)
-            {
-                await transaction.CommitAsync();
-            }
-
+            // Stage audit inside the transaction so it commits or rolls back with the business data.
             if (_auditService != null)
             {
                 await _auditService.LogAsync(
@@ -393,6 +422,13 @@ public class OrderService : IOrderService
                     "Order",
                     order.Id.ToString(),
                     $"Confirmed delivery for order {order.OrderNumber}; commission {commission.CommissionAmount:F2} recorded");
+                // Flush the staged audit log entry within the open transaction.
+                await _context.SaveChangesAsync();
+            }
+
+            if (transaction != null)
+            {
+                await transaction.CommitAsync();
             }
 
             return MapToDto(order);

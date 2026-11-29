@@ -95,6 +95,10 @@ public class AuthService : IAuthService
 
         var token = GenerateJwtToken(user, profileId);
 
+        // NOTE: Audit is staged AFTER the first SaveChangesAsync because user.Id is
+        // only assigned by EF Core during the initial save. The audit row is persisted
+        // in a second SaveChangesAsync within the same request scope, which is acceptable
+        // here because there is no open transaction wrapping registration.
         if (_auditService != null)
         {
             await _auditService.LogAsync(
@@ -104,6 +108,7 @@ public class AuthService : IAuthService
                 "User",
                 user.Id.ToString(),
                 $"Registered {user.Role} account ({profileName})");
+            await _context.SaveChangesAsync();
         }
 
         return new AuthResponse
@@ -160,6 +165,7 @@ public class AuthService : IAuthService
 
         var token = GenerateJwtToken(user, profileId);
 
+        // Audit is staged and immediately flushed after the successful login check.
         if (_auditService != null)
         {
             await _auditService.LogAsync(
@@ -169,6 +175,7 @@ public class AuthService : IAuthService
                 "User",
                 user.Id.ToString(),
                 $"Successful login for {user.Role}");
+            await _context.SaveChangesAsync();
         }
 
         return new AuthResponse

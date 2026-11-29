@@ -142,46 +142,52 @@ public class AdminService : IAdminService
         });
     }
 
-    public async Task<bool> SetSupplierApprovalAsync(Guid supplierProfileId, bool isApproved)
+    public async Task<bool> SetSupplierApprovalAsync(Guid supplierProfileId, bool isApproved, Guid actorId, string actorEmail)
     {
         var supplier = await _context.SupplierProfiles.FindAsync(supplierProfileId);
         if (supplier == null) return false;
 
         supplier.IsApproved = isApproved;
-        await _context.SaveChangesAsync();
 
+        // Stage audit BEFORE SaveChanges — committed atomically in the same transaction.
+        // actorId/actorEmail come from JWT claims in the controller (not client-supplied).
         if (_auditService != null)
         {
             await _auditService.LogAsync(
-                null,
-                string.Empty,
+                actorId,
+                actorEmail,
                 isApproved ? "ApproveSupplier" : "SuspendSupplier",
                 "SupplierProfile",
                 supplierProfileId.ToString(),
-                $"Supplier {supplier.BusinessName} approval set to {isApproved}");
+                $"Supplier {supplier.BusinessName} approval set to {isApproved} by admin {actorEmail}");
         }
+
+        await _context.SaveChangesAsync();
 
         return true;
     }
 
-    public async Task<bool> SetUserActiveStatusAsync(Guid userId, bool isActive)
+    public async Task<bool> SetUserActiveStatusAsync(Guid userId, bool isActive, Guid actorId, string actorEmail)
     {
         var user = await _context.Users.FindAsync(userId);
         if (user == null) return false;
 
         user.IsActive = isActive;
-        await _context.SaveChangesAsync();
 
+        // Stage audit BEFORE SaveChanges — committed atomically in the same transaction.
+        // actorId/actorEmail come from JWT claims in the controller (not client-supplied).
         if (_auditService != null)
         {
             await _auditService.LogAsync(
-                userId,
-                user.Email,
+                actorId,
+                actorEmail,
                 isActive ? "ActivateUser" : "DeactivateUser",
                 "User",
                 userId.ToString(),
-                $"User {user.Email} active status set to {isActive}");
+                $"User {user.Email} active status set to {isActive} by admin {actorEmail}");
         }
+
+        await _context.SaveChangesAsync();
 
         return true;
     }
