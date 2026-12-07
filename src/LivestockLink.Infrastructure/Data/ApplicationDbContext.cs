@@ -5,6 +5,12 @@ namespace LivestockLink.Infrastructure.Data;
 
 public class ApplicationDbContext : DbContext
 {
+    static ApplicationDbContext()
+    {
+        // Keep DateTime mapping consistent (timestamp without time zone) across Web, EF CLI, and test hosts.
+        AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+    }
+
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
     {
@@ -96,13 +102,10 @@ public class ApplicationDbContext : DbContext
             entity.Property(o => o.OrderNumber).HasMaxLength(40).IsRequired();
             entity.HasIndex(o => o.OrderNumber).IsUnique();
 
-            // Optimistic concurrency on the whole Order row via xmin (PostgreSQL system column).
-            // EF Core uses [Timestamp] / IsRowVersion() to track the RowVersion byte[].
-            // Any concurrent state transition (Accept vs Cancel) on the same row will
-            // produce a DbUpdateConcurrencyException → HTTP 409 via ExceptionHandlingMiddleware.
-            entity.Property(o => o.RowVersion)
-                  .IsRowVersion()
-                  .IsRequired();
+            // Optimistic concurrency token on Order.Status so competing state
+            // transitions (e.g. Accept vs Cancel on Submitted) cannot silently
+            // overwrite each other, without requiring a schema migration.
+            entity.Property(o => o.Status).IsConcurrencyToken();
 
             entity.HasIndex(o => o.RestaurantProfileId);
             entity.HasIndex(o => o.ProductId);

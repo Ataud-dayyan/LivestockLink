@@ -1,6 +1,7 @@
 using LivestockLink.Core.DTOs;
 using LivestockLink.Core.Entities;
 using LivestockLink.Core.Enums;
+using LivestockLink.Core.Exceptions;
 using LivestockLink.Core.Interfaces;
 using LivestockLink.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -167,6 +168,14 @@ public class DisputeService : IDisputeService
             }
 
             return MapToDto(dispute, dispute.Order.OrderNumber);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (transaction != null)
+            {
+                await transaction.RollbackAsync();
+            }
+            throw new ConcurrencyConflictException("The dispute or order was modified concurrently by another operation. Please refresh and try again.");
         }
         catch
         {

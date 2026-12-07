@@ -109,7 +109,7 @@ public class CommissionCalculationTests
         var commissionService = new CommissionService(context);
 
         // Update rate to 7.5%
-        await commissionService.SetCurrentCommissionRateAsync(7.5m);
+        await commissionService.SetCurrentCommissionRateAsync(7.5m, Guid.NewGuid(), "admin@test.ng");
 
         var currentRate = await commissionService.GetCurrentCommissionRateAsync();
         currentRate.Should().Be(7.5m);

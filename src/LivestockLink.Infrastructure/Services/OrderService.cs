@@ -433,6 +433,14 @@ public class OrderService : IOrderService
 
             return MapToDto(order);
         }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (transaction != null)
+            {
+                await transaction.RollbackAsync();
+            }
+            throw new ConcurrencyConflictException("Order was modified concurrently by another operation. Please refresh and try again.");
+        }
         catch
         {
             if (transaction != null)

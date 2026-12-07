@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
@@ -6,6 +7,7 @@ using LivestockLink.Infrastructure.Data;
 using LivestockLink.Infrastructure.Services;
 using LivestockLink.Web.Middleware;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -104,7 +106,41 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 
-// 4b. Rate Limiting for Authentication Endpoints
+// 4b. Forwarded Headers for Trusted Reverse Proxies Only
+// By default, ASP.NET Core only trusts loopback proxies (127.0.0.1 / ::1).
+// Never clear KnownProxies/KnownNetworks in production; instead configure
+// ForwardedHeaders:KnownProxies (IPs) and ForwardedHeaders:KnownNetworks (CIDR)
+// for your deployment reverse proxy so untrusted clients cannot spoof X-Forwarded-For
+// to bypass IP-based rate limiting.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = builder.Configuration.GetValue<int?>("ForwardedHeaders:ForwardLimit") ?? 1;
+
+    var knownProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? Array.Empty<string>();
+    foreach (var proxyIp in knownProxies)
+    {
+        if (IPAddress.TryParse(proxyIp?.Trim(), out var ip))
+        {
+            options.KnownProxies.Add(ip);
+        }
+    }
+
+    var knownNetworks = builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? Array.Empty<string>();
+    foreach (var cidr in knownNetworks)
+    {
+        if (string.IsNullOrWhiteSpace(cidr)) continue;
+        var parts = cidr.Trim().Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 2
+            && IPAddress.TryParse(parts[0], out var prefix)
+            && int.TryParse(parts[1], out var prefixLength))
+        {
+            options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(prefix, prefixLength));
+        }
+    }
+});
+
+// 4c. Rate Limiting for Authentication Endpoints
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -162,6 +198,10 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+// 5b. Forwarded Headers must run before rate limiting, authentication, and routing
+// so RemoteIpAddress and Request.Scheme reflect the trusted proxy's client IP/proto.
+app.UseForwardedHeaders();
 
 // 6. Global Exception Handling Middleware
 app.UseMiddleware<ExceptionHandlingMiddleware>();
@@ -240,7 +280,8 @@ using (var scope = app.Services.CreateScope())
     }
     catch (Exception ex)
     {
-        logger.LogError(ex, "An error occurred while initializing the PostgreSQL database.");
+        logger.LogCritical(ex, "Database migration or initialization failed. Application startup cannot continue.");
+        throw;
     }
 }
 

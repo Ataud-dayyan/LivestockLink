@@ -8,15 +8,6 @@ public class Order
     public Guid Id { get; set; } = Guid.NewGuid();
     public string OrderNumber { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Optimistic-concurrency token. EF Core increments this on every UPDATE.
-    /// Competing Accept/Cancel/Reject transitions on the same Submitted order
-    /// will produce a DbUpdateConcurrencyException that the middleware maps to
-    /// HTTP 409 Conflict, preventing silent lost updates on Order.Status.
-    /// </summary>
-    [Timestamp]
-    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
-
     public Guid RestaurantProfileId { get; set; }
     public RestaurantProfile RestaurantProfile { get; set; } = null!;
 
@@ -27,6 +18,7 @@ public class Order
     public decimal UnitPriceAtOrder { get; set; }
     public decimal TotalAmount { get; set; } // Quantity * UnitPriceAtOrder
 
+    [ConcurrencyCheck]
     public OrderStatus Status { get; set; } = OrderStatus.Submitted;
 
     public DateTime PreferredDeliveryDate { get; set; }

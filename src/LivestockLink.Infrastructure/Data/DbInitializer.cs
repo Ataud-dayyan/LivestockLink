@@ -8,8 +8,16 @@ public static class DbInitializer
 {
     public static async Task InitializeAsync(ApplicationDbContext context)
     {
-        // Ensure database tables exist
-        await context.Database.EnsureCreatedAsync();
+        // Apply EF Core migrations on relational databases (PostgreSQL);
+        // fall back to EnsureCreatedAsync only for non-relational test providers (e.g. InMemory).
+        if (context.Database.IsRelational())
+        {
+            await context.Database.MigrateAsync();
+        }
+        else
+        {
+            await context.Database.EnsureCreatedAsync();
+        }
 
         // Check if already seeded
         if (await context.Users.AnyAsync())
