@@ -13,12 +13,18 @@ public class DisputeService : IDisputeService
     private readonly ApplicationDbContext _context;
     private readonly ICommissionService _commissionService;
     private readonly IAuditService? _auditService;
+    private readonly INotificationService? _notificationService;
 
-    public DisputeService(ApplicationDbContext context, ICommissionService commissionService, IAuditService? auditService = null)
+    public DisputeService(
+        ApplicationDbContext context,
+        ICommissionService commissionService,
+        IAuditService? auditService = null,
+        INotificationService? notificationService = null)
     {
         _context = context;
         _commissionService = commissionService;
         _auditService = auditService;
+        _notificationService = notificationService;
     }
 
     public async Task<DisputeDto> RaiseDisputeAsync(Guid restaurantProfileId, Guid orderId, CreateDisputeRequest request)
@@ -26,6 +32,8 @@ public class DisputeService : IDisputeService
         var order = await _context.Orders
             .Include(o => o.Dispute)
             .Include(o => o.RestaurantProfile)
+            .Include(o => o.Product)
+                .ThenInclude(p => p.SupplierProfile)
             .FirstOrDefaultAsync(o => o.Id == orderId && o.RestaurantProfileId == restaurantProfileId);
 
         if (order == null)
@@ -69,6 +77,38 @@ public class DisputeService : IDisputeService
                 $"Raised dispute for order {order.OrderNumber}: {dispute.Reason}");
         }
 
+        if (_notificationService != null)
+        {
+            var adminIds = await _context.Users
+                .Where(u => u.Role == UserRole.Admin && u.IsActive)
+                .Select(u => u.Id)
+                .ToListAsync();
+
+            foreach (var adminId in adminIds)
+            {
+                await _notificationService.StageAsync(
+                    adminId,
+                    UserRole.Admin,
+                    $"Pending dispute: {order.OrderNumber}",
+                    $"Reason: {dispute.Reason}",
+                    "Dispute",
+                    dispute.Id.ToString(),
+                    "admin-disputes");
+            }
+
+            if (order.Product?.SupplierProfile != null)
+            {
+                await _notificationService.StageAsync(
+                    order.Product.SupplierProfile.UserId,
+                    UserRole.Supplier,
+                    $"Dispute filed on {order.OrderNumber}",
+                    $"Buyer reported: {dispute.Reason}",
+                    "Dispute",
+                    order.Id.ToString(),
+                    "supplier-orders");
+            }
+        }
+
         await _context.SaveChangesAsync();
 
         return MapToDto(dispute, order.OrderNumber);
@@ -88,6 +128,9 @@ public class DisputeService : IDisputeService
             var dispute = await _context.Disputes
                 .Include(d => d.Order)
                     .ThenInclude(o => o.Product)
+                        .ThenInclude(p => p.SupplierProfile)
+                .Include(d => d.Order)
+                    .ThenInclude(o => o.RestaurantProfile)
                 .FirstOrDefaultAsync(d => d.Id == disputeId);
 
             if (dispute == null)
@@ -148,7 +191,7 @@ public class DisputeService : IDisputeService
                 .Select(u => u.Email)
                 .FirstOrDefaultAsync() ?? string.Empty;
 
-            // Stage audit BEFORE commit — written atomically within the open transaction.
+            // Stage audit & notifications BEFORE commit — written atomically within the open transaction.
             if (_auditService != null)
             {
                 await _auditService.LogAsync(
@@ -158,7 +201,40 @@ public class DisputeService : IDisputeService
                     "Dispute",
                     dispute.Id.ToString(),
                     $"Resolved dispute for order {dispute.Order.OrderNumber} with status {dispute.Status} by admin {adminEmail}");
-                // Flush the staged audit log entry within the open transaction.
+            }
+
+            if (_notificationService != null)
+            {
+                // Auto-clear all admins' unread notifications for this resolved dispute
+                await _notificationService.StageMarkRoleEntityReadAsync(UserRole.Admin, dispute.Id.ToString());
+
+                if (dispute.Order.RestaurantProfile != null)
+                {
+                    await _notificationService.StageAsync(
+                        dispute.Order.RestaurantProfile.UserId,
+                        UserRole.Restaurant,
+                        $"Dispute resolved: {dispute.Order.OrderNumber}",
+                        $"Outcome: {dispute.Status}. {dispute.ResolutionNotes}",
+                        "Dispute",
+                        dispute.Order.Id.ToString(),
+                        "restaurant-orders");
+                }
+
+                if (dispute.Order.Product?.SupplierProfile != null)
+                {
+                    await _notificationService.StageAsync(
+                        dispute.Order.Product.SupplierProfile.UserId,
+                        UserRole.Supplier,
+                        $"Dispute resolved: {dispute.Order.OrderNumber}",
+                        $"Outcome: {dispute.Status}. {dispute.ResolutionNotes}",
+                        "Dispute",
+                        dispute.Order.Id.ToString(),
+                        "supplier-orders");
+                }
+            }
+
+            if (_auditService != null || _notificationService != null)
+            {
                 await _context.SaveChangesAsync();
             }
 

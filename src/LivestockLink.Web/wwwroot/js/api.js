@@ -1,5 +1,5 @@
 /**
- * LivestockLink Nigeria - API Client & Utility Functions
+ * Dayro Link (by Dayro) — API Client & Utility Functions
  */
 const API = {
   baseUrl: window.location.origin,
@@ -102,12 +102,50 @@ const API = {
 
   // Nigerian Naira Currency Formatter
   formatNaira(amount) {
-    if (amount === undefined || amount === null || isNaN(amount)) return '₦0.00';
+    if (amount === undefined || amount === null || isNaN(amount)) return '\u20A60.00';
     return new Intl.NumberFormat('en-NG', {
       style: 'currency',
       currency: 'NGN',
       currencyDisplay: 'narrowSymbol'
-    }).format(amount).replace('NGN', '₦');
+    }).format(amount).replace('NGN', '\u20A6');
+  },
+
+  // Category & Form Human Labels
+  formatCategory(cat) {
+    const map = {
+      Poultry: 'Poultry',
+      CattleBeef: 'Cattle & Beef',
+      GoatsSheep: 'Goats & Sheep',
+      CatfishFish: 'Catfish & Fish',
+      OtherLivestock: 'Other Livestock'
+    };
+    return map[cat] || cat || 'Livestock';
+  },
+
+  formatProductForm(form) {
+    const map = {
+      LiveAnimal: 'Live Animal',
+      ProcessedMeat: 'Processed Meat',
+      CleanedFish: 'Cleaned Fish',
+      SmokedDried: 'Smoked & Dried',
+      PackagedCuts: 'Packaged Cuts'
+    };
+    return map[form] || form || '';
+  },
+
+  // Local fallback photography by product category
+  getFallbackImage(category) {
+    switch (category) {
+      case 'Poultry':
+        return '/images/cat-poultry.jpg';
+      case 'CatfishFish':
+        return '/images/cat-fish.jpg';
+      case 'CattleBeef':
+      case 'GoatsSheep':
+        return '/images/cat-meat.jpg';
+      default:
+        return '/images/hero-farm.jpg';
+    }
   },
 
   // HTML Sanitizer / Escaper for XSS Prevention

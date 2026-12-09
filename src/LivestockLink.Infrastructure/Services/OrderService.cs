@@ -13,12 +13,18 @@ public class OrderService : IOrderService
     private readonly ApplicationDbContext _context;
     private readonly ICommissionService _commissionService;
     private readonly IAuditService? _auditService;
+    private readonly INotificationService? _notificationService;
 
-    public OrderService(ApplicationDbContext context, ICommissionService commissionService, IAuditService? auditService = null)
+    public OrderService(
+        ApplicationDbContext context,
+        ICommissionService commissionService,
+        IAuditService? auditService = null,
+        INotificationService? notificationService = null)
     {
         _context = context;
         _commissionService = commissionService;
         _auditService = auditService;
+        _notificationService = notificationService;
     }
 
     public async Task<OrderDto> CreateOrderAsync(Guid restaurantProfileId, CreateOrderRequest request)
@@ -104,6 +110,18 @@ public class OrderService : IOrderService
                 "Order",
                 order.Id.ToString(),
                 $"Created order {order.OrderNumber} for {order.Quantity} units of {product.Title}");
+        }
+
+        if (_notificationService != null && product.SupplierProfile != null)
+        {
+            await _notificationService.StageAsync(
+                product.SupplierProfile.UserId,
+                UserRole.Supplier,
+                $"New bulk order: {order.OrderNumber}",
+                $"{restaurant.RestaurantName} ordered {order.Quantity} {product.Unit} of {product.Title}. Review and accept.",
+                "Order",
+                order.Id.ToString(),
+                "supplier-orders");
         }
 
         try
@@ -223,6 +241,23 @@ public class OrderService : IOrderService
                 $"Cancelled order {order.OrderNumber}. Reason: {order.CancellationReason}");
         }
 
+        if (_notificationService != null)
+        {
+            await _notificationService.StageMarkEntityReadAsync(order.RestaurantProfile.UserId, order.Id.ToString());
+            if (order.Product?.SupplierProfile != null)
+            {
+                await _notificationService.StageMarkEntityReadAsync(order.Product.SupplierProfile.UserId, order.Id.ToString());
+                await _notificationService.StageAsync(
+                    order.Product.SupplierProfile.UserId,
+                    UserRole.Supplier,
+                    $"Order cancelled: {order.OrderNumber}",
+                    $"{order.RestaurantProfile.RestaurantName} cancelled order {order.OrderNumber}. Inventory restored.",
+                    "Order",
+                    order.Id.ToString(),
+                    "supplier-orders");
+            }
+        }
+
         try
         {
             await _context.SaveChangesAsync();
@@ -266,6 +301,19 @@ public class OrderService : IOrderService
                 "Order",
                 order.Id.ToString(),
                 $"Accepted order {order.OrderNumber}");
+        }
+
+        if (_notificationService != null)
+        {
+            await _notificationService.StageMarkEntityReadAsync(order.Product.SupplierProfile.UserId, order.Id.ToString());
+            await _notificationService.StageAsync(
+                order.RestaurantProfile.UserId,
+                UserRole.Restaurant,
+                $"Order accepted: {order.OrderNumber}",
+                $"{order.Product.SupplierProfile.BusinessName} accepted your order for {order.Product.Title}.",
+                "Order",
+                order.Id.ToString(),
+                "restaurant-orders");
         }
 
         try
@@ -316,6 +364,19 @@ public class OrderService : IOrderService
                 $"Rejected order {order.OrderNumber}. Reason: {order.RejectionReason}");
         }
 
+        if (_notificationService != null)
+        {
+            await _notificationService.StageMarkEntityReadAsync(order.Product.SupplierProfile.UserId, order.Id.ToString());
+            await _notificationService.StageAsync(
+                order.RestaurantProfile.UserId,
+                UserRole.Restaurant,
+                $"Order rejected: {order.OrderNumber}",
+                $"{order.Product.SupplierProfile.BusinessName} rejected order {order.OrderNumber}: {order.RejectionReason}",
+                "Order",
+                order.Id.ToString(),
+                "restaurant-orders");
+        }
+
         try
         {
             await _context.SaveChangesAsync();
@@ -360,6 +421,19 @@ public class OrderService : IOrderService
                 "Order",
                 order.Id.ToString(),
                 $"Dispatched order {order.OrderNumber}");
+        }
+
+        if (_notificationService != null)
+        {
+            await _notificationService.StageMarkEntityReadAsync(order.Product.SupplierProfile.UserId, order.Id.ToString());
+            await _notificationService.StageAsync(
+                order.RestaurantProfile.UserId,
+                UserRole.Restaurant,
+                $"Order dispatched: {order.OrderNumber}",
+                $"{order.Product.Title} is in transit ({order.DispatchNotes}). Confirm delivery upon arrival.",
+                "Order",
+                order.Id.ToString(),
+                "restaurant-orders");
         }
 
         try
@@ -412,7 +486,7 @@ public class OrderService : IOrderService
             var commission = await _commissionService.CalculateAndRecordCommissionAsync(order.Id);
             order.CommissionRecord = commission;
 
-            // Stage audit inside the transaction so it commits or rolls back with the business data.
+            // Stage audit & notifications inside the transaction so they commit or roll back with the business data.
             if (_auditService != null)
             {
                 await _auditService.LogAsync(
@@ -422,7 +496,26 @@ public class OrderService : IOrderService
                     "Order",
                     order.Id.ToString(),
                     $"Confirmed delivery for order {order.OrderNumber}; commission {commission.CommissionAmount:F2} recorded");
-                // Flush the staged audit log entry within the open transaction.
+            }
+
+            if (_notificationService != null)
+            {
+                await _notificationService.StageMarkEntityReadAsync(order.RestaurantProfile.UserId, order.Id.ToString());
+                if (order.Product?.SupplierProfile != null)
+                {
+                    await _notificationService.StageAsync(
+                        order.Product.SupplierProfile.UserId,
+                        UserRole.Supplier,
+                        $"Delivery confirmed: {order.OrderNumber}",
+                        $"{order.RestaurantProfile.RestaurantName} confirmed delivery. Net payout: NGN {commission.SupplierNetPayout:N2}.",
+                        "Order",
+                        order.Id.ToString(),
+                        "supplier-orders");
+                }
+            }
+
+            if (_auditService != null || _notificationService != null)
+            {
                 await _context.SaveChangesAsync();
             }
 

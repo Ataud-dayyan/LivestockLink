@@ -25,6 +25,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<Dispute> Disputes => Set<Dispute>();
     public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -157,6 +158,25 @@ public class ApplicationDbContext : DbContext
         {
             entity.Property(a => a.Action).HasMaxLength(100);
             entity.Property(a => a.EntityName).HasMaxLength(100);
+        });
+
+        // Notification (per-user persistent feed, 30-day system retention)
+        modelBuilder.Entity<Notification>(entity =>
+        {
+            entity.HasOne(n => n.User)
+                  .WithMany()
+                  .HasForeignKey(n => n.UserId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.Property(n => n.Title).HasMaxLength(160).IsRequired();
+            entity.Property(n => n.Message).HasMaxLength(500).IsRequired();
+            entity.Property(n => n.Category).HasMaxLength(50).IsRequired();
+            entity.Property(n => n.RelatedEntityId).HasMaxLength(80);
+            entity.Property(n => n.TargetView).HasMaxLength(80);
+
+            entity.HasIndex(n => new { n.UserId, n.IsRead, n.CreatedAt });
+            entity.HasIndex(n => n.CreatedAt);
+            entity.HasIndex(n => n.RelatedEntityId);
         });
     }
 }

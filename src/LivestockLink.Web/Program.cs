@@ -6,6 +6,7 @@ using LivestockLink.Core.Interfaces;
 using LivestockLink.Infrastructure.Data;
 using LivestockLink.Infrastructure.Services;
 using LivestockLink.Web.Middleware;
+using LivestockLink.Web.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
@@ -73,6 +74,8 @@ builder.Services.AddScoped<ICommissionService, CommissionService>();
 builder.Services.AddScoped<IDisputeService, DisputeService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddHostedService<NotificationCleanupService>();
 
 // 4. JWT Authentication
 var jwtKey = builder.Configuration["Jwt:Key"];

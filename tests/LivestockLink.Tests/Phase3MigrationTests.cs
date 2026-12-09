@@ -1,5 +1,8 @@
 using FluentAssertions;
+using LivestockLink.Core.Entities;
+using LivestockLink.Core.Enums;
 using LivestockLink.Infrastructure.Data;
+using LivestockLink.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
@@ -86,7 +89,8 @@ public class Phase3MigrationTests
                 var applied = (await freshCtx.Database.GetAppliedMigrationsAsync()).ToList();
                 var pending = (await freshCtx.Database.GetPendingMigrationsAsync()).ToList();
 
-                applied.Should().ContainSingle().Which.Should().Be("20261207111033_InitialCreate");
+                applied.Should().Contain("20261207111033_InitialCreate");
+                applied.Should().Contain(m => m.EndsWith("_AddNotifications"));
                 pending.Should().BeEmpty();
 
                 (await freshCtx.Users.CountAsync()).Should().Be(6);
@@ -107,5 +111,58 @@ public class Phase3MigrationTests
             await using var dropCmd = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{freshDbName}\" WITH (FORCE);", adminConn);
             await dropCmd.ExecuteNonQueryAsync();
         }
+    }
+
+    [Fact]
+    public async Task NotificationService_MarksReadWithoutDeleting_FiltersCorrectly_AndPurgesAfter30Days()
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+
+        await using var ctx = new ApplicationDbContext(options);
+        var user = new ApplicationUser { Email = "notif@test.ng", FullName = "Notif User", PhoneNumber = "+2348000009999", Role = UserRole.Supplier };
+        ctx.Users.Add(user);
+
+        var recentUnread = new Notification
+        {
+            User = user,
+            Role = UserRole.Supplier,
+            Title = "New Order",
+            Message = "Review order",
+            Category = "Order",
+            IsRead = false,
+            CreatedAt = DateTime.UtcNow.AddDays(-2)
+        };
+        var expiredOld = new Notification
+        {
+            User = user,
+            Role = UserRole.Supplier,
+            Title = "Old Notice",
+            Message = "Older than 30 days",
+            Category = "System",
+            IsRead = true,
+            CreatedAt = DateTime.UtcNow.AddDays(-35)
+        };
+        ctx.Notifications.AddRange(recentUnread, expiredOld);
+        await ctx.SaveChangesAsync();
+
+        var svc = new NotificationService(ctx);
+
+        // Unread feed excludes expired (>30 days)
+        var unreadFeed = await svc.GetUserNotificationsAsync(user.Id, "unread");
+        unreadFeed.UnreadCount.Should().Be(1);
+        unreadFeed.Items.Should().ContainSingle(n => n.Id == recentUnread.Id);
+
+        // Clicking / marking read removes from unread bell but keeps saved in archive
+        (await svc.MarkAsReadAsync(user.Id, recentUnread.Id)).Should().BeTrue();
+        (await svc.GetUserNotificationsAsync(user.Id, "unread")).Items.Should().BeEmpty();
+        var readFeed = await svc.GetUserNotificationsAsync(user.Id, "read", "Order");
+        readFeed.Items.Should().ContainSingle(n => n.Id == recentUnread.Id && n.IsRead);
+
+        // System-only retention purge deletes only >30 day old notification
+        var purged = await svc.PurgeExpiredNotificationsAsync();
+        purged.Should().Be(1);
+        (await ctx.Notifications.CountAsync()).Should().Be(1);
     }
 }

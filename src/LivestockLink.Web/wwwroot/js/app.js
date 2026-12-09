@@ -1,5 +1,5 @@
 /**
- * LivestockLink Nigeria - B2B Portal Reactive Application
+ * Dayro Link (by Dayro) — B2B Workspace Application
  */
 
 let currentUser = null;
@@ -21,12 +21,68 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('user-display-profile').innerText = currentUser.profileName || currentUser.email;
   document.getElementById('portal-role-badge').innerText = currentUser.role;
 
+  // Wire collapsible sidebar (desktop collapse rail + mobile slide-over drawer)
+  const appContainer = document.querySelector('.app-container');
+  const sidebar = document.getElementById('app-sidebar');
+  const sidebarToggleBtn = document.getElementById('btn-mobile-sidebar');
+
+  // Restore saved desktop collapse preference
+  try {
+    if (window.innerWidth > 1024 && localStorage.getItem('dayro_sidebar_collapsed') === 'true') {
+      appContainer?.classList.add('sidebar-collapsed');
+      sidebarToggleBtn?.setAttribute('aria-expanded', 'false');
+    }
+  } catch { /* ignore */ }
+
+  sidebarToggleBtn?.addEventListener('click', () => {
+    if (window.innerWidth <= 1024) {
+      const isOpen = sidebar.classList.toggle('is-open');
+      sidebarToggleBtn.setAttribute('aria-expanded', String(isOpen));
+    } else {
+      const isCollapsed = appContainer.classList.toggle('sidebar-collapsed');
+      sidebarToggleBtn.setAttribute('aria-expanded', String(!isCollapsed));
+      try {
+        localStorage.setItem('dayro_sidebar_collapsed', String(isCollapsed));
+      } catch { /* ignore */ }
+    }
+  });
+
+  // Wire notifications popover
+  const notifBtn = document.getElementById('btn-notif');
+  const notifPopover = document.getElementById('notif-popover');
+  notifBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = notifPopover.classList.toggle('open');
+    notifBtn.setAttribute('aria-expanded', String(isOpen));
+  });
+  document.addEventListener('click', (e) => {
+    if (notifPopover && !notifPopover.contains(e.target) && e.target !== notifBtn) {
+      notifPopover.classList.remove('open');
+      notifBtn?.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  // Close modal on backdrop click or Escape
+  document.getElementById('app-modal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'app-modal') closeAppModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeAppModal();
+  });
+
   // Build sidebar navigation based on role
   buildSidebarNav(currentUser.role);
+
+  // Populate unread notifications bell from persistent /api/notifications API
+  loadNotifications();
 
   // Set default view
   if (currentUser.role === 'Restaurant') {
     navigateTo('restaurant-catalogue');
+    const urlOrderProductId = new URLSearchParams(window.location.search).get('order');
+    if (urlOrderProductId) {
+      setTimeout(() => openOrderModal(urlOrderProductId), 350);
+    }
   } else if (currentUser.role === 'Supplier') {
     navigateTo('supplier-dashboard');
   } else if (currentUser.role === 'Admin') {
@@ -43,23 +99,29 @@ function buildSidebarNav(role) {
 
   if (role === 'Restaurant') {
     links = [
-      { id: 'restaurant-catalogue', icon: '🛒', label: 'Product Catalogue' },
-      { id: 'restaurant-dashboard', icon: '📊', label: 'Buyer Dashboard' },
-      { id: 'restaurant-orders', icon: '📦', label: 'My Orders & Deliveries' }
+      { id: 'restaurant-catalogue', icon: '◈', label: 'Marketplace' },
+      { id: 'restaurant-dashboard', icon: '◫', label: 'Buyer Dashboard' },
+      { id: 'restaurant-orders', icon: '◷', label: 'Orders & Delivery Tracking' },
+      { id: 'notifications', icon: '◔', label: 'Notifications' },
+      { id: 'account-settings', icon: '⚙', label: 'Account & Preferences' }
     ];
   } else if (role === 'Supplier') {
     links = [
-      { id: 'supplier-dashboard', icon: '📊', label: 'Supplier Dashboard' },
-      { id: 'supplier-orders', icon: '📥', label: 'Incoming Orders' },
-      { id: 'supplier-products', icon: '🌾', label: 'Manage Listings' }
+      { id: 'supplier-dashboard', icon: '◫', label: 'Supplier Dashboard' },
+      { id: 'supplier-orders', icon: '◷', label: 'Incoming Orders & Dispatch' },
+      { id: 'supplier-products', icon: '◈', label: 'Inventory & Listings' },
+      { id: 'notifications', icon: '◔', label: 'Notifications' },
+      { id: 'account-settings', icon: '⚙', label: 'Account & Preferences' }
     ];
   } else if (role === 'Admin') {
     links = [
-      { id: 'admin-dashboard', icon: '📈', label: 'Platform Overview' },
-      { id: 'admin-orders', icon: '📋', label: 'All Orders' },
-      { id: 'admin-disputes', icon: '⚠️', label: 'Disputes Center' },
-      { id: 'admin-suppliers', icon: '🚜', label: 'Suppliers Directory' },
-      { id: 'admin-restaurants', icon: '🍽️', label: 'Restaurants Directory' }
+      { id: 'admin-dashboard', icon: '◫', label: 'Command Centre' },
+      { id: 'admin-orders', icon: '◷', label: 'All Orders' },
+      { id: 'admin-disputes', icon: '△', label: 'Disputes Center' },
+      { id: 'admin-suppliers', icon: '◈', label: 'Suppliers Directory' },
+      { id: 'admin-restaurants', icon: '◎', label: 'Buyers Directory' },
+      { id: 'notifications', icon: '◔', label: 'Notifications' },
+      { id: 'account-settings', icon: '⚙', label: 'Account & Preferences' }
     ];
   }
 
@@ -67,8 +129,12 @@ function buildSidebarNav(role) {
     const btn = document.createElement('button');
     btn.className = 'sidebar-btn';
     btn.id = `nav-${item.id}`;
-    btn.innerHTML = `<span>${item.icon}</span> <span>${item.label}</span>`;
-    btn.onclick = () => navigateTo(item.id);
+    btn.title = item.label;
+    btn.innerHTML = `<span aria-hidden="true">${item.icon}</span> <span>${item.label}</span>`;
+    btn.onclick = () => {
+      document.getElementById('app-sidebar')?.classList.remove('is-open');
+      navigateTo(item.id);
+    };
     navContainer.appendChild(btn);
   });
 }
@@ -83,7 +149,18 @@ function navigateTo(viewId) {
   if (activeBtn) activeBtn.classList.add('active');
 
   const container = document.getElementById('main-content');
-  container.innerHTML = '<div style="text-align:center; padding: 3rem;"><div class="metric-label">Loading view...</div></div>';
+  container.innerHTML = `
+    <div class="metrics-grid">
+      <div class="skeleton" style="height: 110px;"></div>
+      <div class="skeleton" style="height: 110px;"></div>
+      <div class="skeleton" style="height: 110px;"></div>
+    </div>
+    <div class="skeleton" style="height: 280px;"></div>`;
+
+  // Keep unread bell synced on every view transition
+  if (typeof loadNotifications === 'function') {
+    loadNotifications();
+  }
 
   switch (viewId) {
     // Restaurant Views
@@ -125,8 +202,16 @@ function navigateTo(viewId) {
       renderAdminRestaurants();
       break;
 
+    // Shared Notifications Archive & Account Settings
+    case 'notifications':
+      renderNotificationsView();
+      break;
+    case 'account-settings':
+      renderAccountSettings();
+      break;
+
     default:
-      container.innerHTML = '<div>View not found</div>';
+      container.innerHTML = '<div class="empty-state">View not found.</div>';
   }
 }
 
@@ -140,6 +225,9 @@ function showToast(message, type = 'info') {
   toast.textContent = message;
   container.appendChild(toast);
   setTimeout(() => toast.remove(), 4000);
+  if ((type === 'success' || type === 'info') && typeof loadNotifications === 'function') {
+    loadNotifications();
+  }
 }
 
 function openAppModal(title, contentHtml) {
@@ -366,32 +454,51 @@ async function loadCatalogueProducts() {
       return;
     }
 
-    grid.innerHTML = products.map(p => `
-      <div class="product-card">
-        <img src="${API.sanitizeUrl(p.imageUrl, 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600')}" alt="${API.escapeHtml(p.title)}" class="product-img" onerror="this.src='https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'">
+    grid.innerHTML = products.map((p, idx) => {
+      const fallback = API.getFallbackImage(p.category);
+      const imgSrc = API.sanitizeUrl(p.imageUrl, fallback);
+      return `
+      <article class="product-card stagger-in" style="--stagger: ${Math.min(idx, 8)};">
+        <div class="product-media">
+          <img src="${imgSrc}" alt="${API.escapeHtml(p.title)}" loading="lazy" data-fallback="${fallback}">
+          <div class="product-media-badges">
+            <span class="media-pill">${API.escapeHtml(API.formatCategory(p.categoryName || p.category))}</span>
+            <span class="media-pill media-pill-gold">${API.escapeHtml(API.formatProductForm(p.productFormName || p.productForm))}</span>
+          </div>
+        </div>
         <div class="product-body">
-          <div class="product-meta">
-            <span class="category-badge">${API.escapeHtml(p.categoryName)}</span>
-            <span class="product-form-badge">${API.escapeHtml(p.productFormName)}</span>
-          </div>
+          <button type="button" class="product-supplier-link" onclick="openPortalSupplierProfile('${API.escapeHtml(p.supplierProfileId)}')">
+            ${API.escapeHtml(p.supplierName)} &middot; ${API.escapeHtml(p.supplierState)}
+          </button>
           <h3 class="product-title">${API.escapeHtml(p.title)}</h3>
-          <div class="product-supplier">🌾 ${API.escapeHtml(p.supplierName)} (${API.escapeHtml(p.supplierState)})</div>
-          <div class="product-price">
-            ${API.formatNaira(p.pricePerUnit)} <span>/ ${API.escapeHtml(p.unit)}</span>
+          <p class="product-desc">${API.escapeHtml(p.description || '')}</p>
+          <div class="product-meta">
+            <span>MOQ: <strong style="color: var(--text-strong);">${p.minimumOrderQuantity} ${API.escapeHtml(p.unit)}</strong></span>
+            <span>Stock: <strong style="color: var(--success);">${p.availableQuantity}</strong></span>
           </div>
-          <div class="product-spec">📦 Available: <strong>${p.availableQuantity} ${API.escapeHtml(p.unit)}</strong></div>
-          <div class="product-spec">⚡ Min. Order: <strong>${p.minimumOrderQuantity} ${API.escapeHtml(p.unit)}</strong></div>
-          <div class="product-spec" style="font-size: 0.75rem; color: var(--slate-500); margin-top: 0.25rem;">
-            📍 Coverage: ${API.escapeHtml(p.deliveryCoverage)}
+          <div style="font-size: 0.76rem; color: var(--text-subtle); margin-top: 0.6rem;">
+            Coverage: ${API.escapeHtml(p.deliveryCoverage)}
           </div>
-          <div class="product-actions">
-            <button class="btn btn-primary" style="width: 100%;" onclick="openOrderModal('${p.id}')">
-              Request Order
+          <div class="product-footer">
+            <div>
+              <div class="product-price">${API.formatNaira(p.pricePerUnit)}</div>
+              <div class="product-unit">per ${API.escapeHtml(p.unit)}</div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="openOrderModal('${API.escapeHtml(p.id)}')">
+              Bulk Order
             </button>
           </div>
         </div>
-      </div>
-    `).join('');
+      </article>
+    `;
+    }).join('');
+
+    grid.querySelectorAll('img[data-fallback]').forEach(img => {
+      img.addEventListener('error', function onErr() {
+        img.removeEventListener('error', onErr);
+        img.src = img.dataset.fallback;
+      });
+    });
   } catch (err) {
     grid.innerHTML = `<div style="grid-column: 1/-1;" class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
   }
@@ -405,9 +512,10 @@ async function openOrderModal(productId) {
     tomorrow.setDate(tomorrow.getDate() + 1);
     const minDateStr = tomorrow.toISOString().split('T')[0];
 
+    const fallbackImg = API.getFallbackImage(product.category);
     const contentHtml = `
       <div style="display: flex; gap: 1.25rem; margin-bottom: 1.25rem; flex-wrap: wrap;">
-        <img src="${API.sanitizeUrl(product.imageUrl, 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600')}" style="width: 140px; height: 110px; object-fit: cover; border-radius: var(--radius-sm);" onerror="this.src='https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=600'">
+        <img src="${API.sanitizeUrl(product.imageUrl, fallbackImg)}" style="width: 140px; height: 110px; object-fit: cover; border-radius: var(--radius-sm);" onerror="this.src='${fallbackImg}'">
         <div style="flex: 1;">
           <h4 style="font-size: 1.15rem; font-weight: 700; margin-bottom: 0.25rem;">${API.escapeHtml(product.title)}</h4>
           <div style="font-size: 0.85rem; color: var(--slate-600); margin-bottom: 0.25rem;">Supplier: <strong>${API.escapeHtml(product.supplierName)}</strong></div>
@@ -443,14 +551,14 @@ async function openOrderModal(productId) {
         </div>
 
         <!-- Live Price Calculation Card -->
-        <div style="background: #f0fdf4; border: 1px solid #bbf7d0; padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center;">
+        <div style="background: var(--success-bg); border: 1px solid var(--border-strong); padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center;">
           <div>
-            <div style="font-size: 0.75rem; text-transform: uppercase; color: var(--primary-dark); font-weight: 700;">Estimated Order Value</div>
-            <div id="calc-breakdown" style="font-size: 0.85rem; color: var(--slate-600);">
-              ${product.minimumOrderQuantity} ${product.unit} × ${API.formatNaira(product.pricePerUnit)}
+            <div style="font-size: 0.75rem; text-transform: uppercase; color: var(--success); font-weight: 700;">Estimated Order Value</div>
+            <div id="calc-breakdown" style="font-size: 0.85rem; color: var(--text-muted);">
+              ${product.minimumOrderQuantity} ${API.escapeHtml(product.unit)} × ${API.formatNaira(product.pricePerUnit)}
             </div>
           </div>
-          <div id="calc-total" style="font-size: 1.5rem; font-weight: 800; color: var(--primary-dark);">
+          <div id="calc-total" style="font-size: 1.5rem; font-weight: 800; color: var(--text-strong);" class="tabular-nums">
             ${API.formatNaira(product.minimumOrderQuantity * product.pricePerUnit)}
           </div>
         </div>
@@ -605,23 +713,23 @@ async function viewOrderDetails(orderId) {
     const currentIdx = steps.indexOf(order.status);
 
     const contentHtml = `
-      <!-- Timeline Header -->
+      <!-- Delivery & Logistics Timeline -->
       <div class="timeline">
-        <div class="timeline-step ${order.submittedAt ? 'completed' : ''}">
-          <div class="timeline-dot">1</div>
-          <div class="timeline-label">Submitted</div>
+        <div class="timeline-step ${order.submittedAt ? 'is-done' : ''}">
+          <span class="timeline-step-label">1. Submitted</span>
+          <span class="timeline-step-time">${order.submittedAt ? API.formatDate(order.submittedAt) : 'Pending'}</span>
         </div>
-        <div class="timeline-step ${order.acceptedAt ? 'completed' : (order.status === 'Submitted' ? 'active' : '')}">
-          <div class="timeline-dot">2</div>
-          <div class="timeline-label">Accepted</div>
+        <div class="timeline-step ${order.acceptedAt ? 'is-done' : (order.status === 'Submitted' ? 'is-current' : (order.status === 'Rejected' || order.status === 'Cancelled' ? 'is-alert' : ''))}">
+          <span class="timeline-step-label">2. Accepted</span>
+          <span class="timeline-step-time">${order.acceptedAt ? API.formatDate(order.acceptedAt) : (order.status === 'Rejected' ? 'Rejected' : order.status === 'Cancelled' ? 'Cancelled' : 'Awaiting')}</span>
         </div>
-        <div class="timeline-step ${order.dispatchedAt ? 'completed' : (order.status === 'Accepted' ? 'active' : '')}">
-          <div class="timeline-dot">3</div>
-          <div class="timeline-label">Dispatched</div>
+        <div class="timeline-step ${order.dispatchedAt ? 'is-done' : (order.status === 'Accepted' ? 'is-current' : '')}">
+          <span class="timeline-step-label">3. Dispatched</span>
+          <span class="timeline-step-time">${order.dispatchedAt ? API.formatDate(order.dispatchedAt) : 'Pending'}</span>
         </div>
-        <div class="timeline-step ${order.completedAt ? 'completed' : (order.status === 'Dispatched' ? 'active' : '')}">
-          <div class="timeline-dot">4</div>
-          <div class="timeline-label">Completed</div>
+        <div class="timeline-step ${order.completedAt ? 'is-done' : (order.status === 'Disputed' ? 'is-alert' : (order.status === 'Dispatched' ? 'is-current' : ''))}">
+          <span class="timeline-step-label">4. ${order.status === 'Disputed' ? 'Disputed' : 'Completed'}</span>
+          <span class="timeline-step-time">${order.completedAt ? API.formatDate(order.completedAt) : (order.status === 'Disputed' ? 'Under review' : 'Awaiting receipt')}</span>
         </div>
       </div>
 
@@ -671,9 +779,9 @@ async function viewOrderDetails(orderId) {
           ${order.rejectionReason ? `<tr style="color: var(--danger);"><th>Rejection Reason</th><td>${API.escapeHtml(order.rejectionReason)}</td></tr>` : ''}
           ${order.cancellationReason ? `<tr style="color: var(--slate-500);"><th>Cancellation Reason</th><td>${API.escapeHtml(order.cancellationReason)}</td></tr>` : ''}
           ${order.dispatchNotes ? `
-            <tr style="background: #faf5ff;">
+            <tr style="background: var(--info-bg);">
               <th>Logistics / Dispatch</th>
-              <td>
+              <td style="color: var(--text-strong);">
                 <strong>Notes:</strong> ${API.escapeHtml(order.dispatchNotes)}<br>
                 <strong>Courier / Driver:</strong> ${API.escapeHtml(order.courierContact) || 'N/A'}
               </td>
@@ -684,28 +792,28 @@ async function viewOrderDetails(orderId) {
 
       <!-- Commission Section (Visible to Supplier and Admin) -->
       ${order.commission ? `
-        <div style="background: #f0fdf4; border: 1px solid #bbf7d0; padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.25rem;">
-          <div style="font-size: 0.8rem; font-weight: 700; color: var(--primary-dark); text-transform: uppercase;">Brokerage & Commission Breakdown</div>
-          <div style="display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 0.9rem;">
-            <span>Gross Order Value:</span> <strong>${API.formatNaira(order.commission.totalOrderValue)}</strong>
+        <div style="background: var(--success-bg); border: 1px solid var(--border-strong); padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.25rem;">
+          <div style="font-size: 0.8rem; font-weight: 700; color: var(--success); text-transform: uppercase;">Brokerage &amp; Commission Breakdown</div>
+          <div style="display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 0.9rem; color: var(--text);">
+            <span>Gross Order Value:</span> <strong class="tabular-nums">${API.formatNaira(order.commission.totalOrderValue)}</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; font-size: 0.9rem; color: #b45309;">
-            <span>Platform Commission (${order.commission.commissionPercentage}%):</span> <strong>- ${API.formatNaira(order.commission.commissionAmount)}</strong>
+          <div style="display: flex; justify-content: space-between; font-size: 0.9rem; color: var(--warning);">
+            <span>Platform Commission (${order.commission.commissionPercentage}%):</span> <strong class="tabular-nums">- ${API.formatNaira(order.commission.commissionAmount)}</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; font-size: 1rem; color: var(--primary-dark); font-weight: 800; border-top: 1px dashed #86efac; padding-top: 0.5rem; margin-top: 0.5rem;">
-            <span>Supplier Net Payout:</span> <strong>${API.formatNaira(order.commission.supplierNetPayout)}</strong>
+          <div style="display: flex; justify-content: space-between; font-size: 1rem; color: var(--text-strong); font-weight: 800; border-top: 1px dashed var(--border-strong); padding-top: 0.5rem; margin-top: 0.5rem;">
+            <span>Supplier Net Payout:</span> <strong class="tabular-nums">${API.formatNaira(order.commission.supplierNetPayout)}</strong>
           </div>
         </div>
       ` : ''}
 
       <!-- Dispute Section if applicable -->
       ${order.dispute ? `
-        <div style="background: #fff1f2; border: 1px solid #fecdd3; padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.25rem;">
-          <div style="font-size: 0.8rem; font-weight: 700; color: var(--danger); text-transform: uppercase;">Active Dispute Filed</div>
-          <div style="font-size: 0.9rem; margin-top: 0.25rem;"><strong>Reason:</strong> ${API.escapeHtml(order.dispute.reason)}</div>
-          <div style="font-size: 0.85rem; color: var(--slate-600); margin-top: 0.25rem;">${API.escapeHtml(order.dispute.description)}</div>
-          <div style="margin-top: 0.5rem;"><span class="badge badge-disputed">${API.escapeHtml(order.dispute.status)}</span></div>
-          ${order.dispute.resolutionNotes ? `<div style="font-size: 0.85rem; margin-top: 0.5rem; color: #166534;"><strong>Resolution:</strong> ${API.escapeHtml(order.dispute.resolutionNotes)}</div>` : ''}
+        <div style="background: var(--danger-bg); border: 1px solid var(--danger); padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.25rem;">
+          <div style="font-size: 0.8rem; font-weight: 700; color: var(--danger); text-transform: uppercase;">Dispute Record</div>
+          <div style="font-size: 0.9rem; margin-top: 0.25rem; color: var(--text-strong);"><strong>Reason:</strong> ${API.escapeHtml(order.dispute.reason)}</div>
+          <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.25rem;">${API.escapeHtml(order.dispute.description)}</div>
+          <div style="margin-top: 0.5rem;"><span class="badge badge-${order.dispute.status.toLowerCase()}">${API.escapeHtml(order.dispute.status)}</span></div>
+          ${order.dispute.resolutionNotes ? `<div style="font-size: 0.85rem; margin-top: 0.5rem; color: var(--success);"><strong>Resolution:</strong> ${API.escapeHtml(order.dispute.resolutionNotes)}</div>` : ''}
         </div>
       ` : ''}
 
@@ -844,12 +952,12 @@ async function renderSupplierDashboard() {
         </div>
         <div class="metric-card">
           <div class="metric-label">Platform Commissions</div>
-          <div class="metric-value" style="color: #b45309;">- ${API.formatNaira(commissionDeducted)}</div>
+          <div class="metric-value" style="color: var(--warning);">- ${API.formatNaira(commissionDeducted)}</div>
           <div class="metric-sub">Standard 5.0% brokerage deduction</div>
         </div>
         <div class="metric-card">
           <div class="metric-label">Net Supplier Earnings</div>
-          <div class="metric-value" style="color: #166534;">${API.formatNaira(netEarnings)}</div>
+          <div class="metric-value" style="color: var(--success);">${API.formatNaira(netEarnings)}</div>
           <div class="metric-sub">Direct net payable to farm</div>
         </div>
         <div class="metric-card">
@@ -889,7 +997,7 @@ async function renderSupplierDashboard() {
                   <td>${API.escapeHtml(o.productTitle)}</td>
                   <td>${o.quantity} ${API.escapeHtml(o.unit)}</td>
                   <td>${API.formatNaira(o.totalAmount)}</td>
-                  <td><strong style="color: #166534;">${o.commission ? API.formatNaira(o.commission.supplierNetPayout) : 'Est: ' + API.formatNaira(o.totalAmount * 0.95)}</strong></td>
+                  <td><strong style="color: var(--success);">${o.commission ? API.formatNaira(o.commission.supplierNetPayout) : 'Est: ' + API.formatNaira(o.totalAmount * 0.95)}</strong></td>
                   <td><span class="badge badge-${o.status.toLowerCase()}">${API.escapeHtml(o.status)}</span></td>
                   <td>
                     <button class="btn btn-secondary btn-sm" onclick="viewOrderDetails('${o.id}')">View</button>
@@ -927,11 +1035,9 @@ async function renderSupplierProducts() {
             <thead>
               <tr>
                 <th>Product</th>
-                <th>Category</th>
-                <th>Product Form</th>
-                <th>Price per Unit</th>
-                <th>Available Stock</th>
-                <th>Min. Order</th>
+                <th>Price</th>
+                <th>Stock</th>
+                <th>MOQ</th>
                 <th>Coverage</th>
                 <th>Status</th>
                 <th>Actions</th>
@@ -939,38 +1045,41 @@ async function renderSupplierProducts() {
             </thead>
             <tbody>
               ${products.length === 0 ? `
-                <tr><td colspan="9" class="empty-state">No product listings found. Click "+ Add New Product Listing" to start selling!</td></tr>
-              ` : products.map(p => `
+                <tr><td colspan="7" class="empty-state">No product listings found. Click "+ Add New Product Listing" to start selling!</td></tr>
+              ` : products.map(p => {
+                const fallback = API.getFallbackImage(p.category);
+                return `
                 <tr>
-                  <td>
+                  <td style="min-width: 240px;">
                     <div style="display: flex; align-items: center; gap: 0.75rem;">
-                      <img src="${API.sanitizeUrl(p.imageUrl, 'https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=100')}" style="width: 44px; height: 44px; border-radius: var(--radius-sm); object-fit: cover;" onerror="this.src='https://images.unsplash.com/photo-1548550023-2bdb3c5beed7?w=100'">
-                      <div>
-                        <strong>${API.escapeHtml(p.title)}</strong>
+                      <img src="${API.sanitizeUrl(p.imageUrl, fallback)}" style="width: 42px; height: 42px; flex-shrink: 0; border-radius: var(--radius-sm); object-fit: cover;" onerror="this.src='${fallback}'">
+                      <div style="min-width: 0;">
+                        <div style="font-weight: 600; color: var(--text-strong);">${API.escapeHtml(p.title)}</div>
+                        <div style="font-size: 0.76rem; color: var(--text-subtle); margin-top: 0.15rem;">
+                          ${API.escapeHtml(API.formatCategory(p.categoryName || p.category))} &middot; ${API.escapeHtml(API.formatProductForm(p.productFormName || p.productForm))}
+                        </div>
                       </div>
                     </div>
                   </td>
-                  <td><span class="category-badge">${API.escapeHtml(p.categoryName)}</span></td>
-                  <td><span class="product-form-badge">${API.escapeHtml(p.productFormName)}</span></td>
-                  <td><strong>${API.formatNaira(p.pricePerUnit)}</strong> / ${API.escapeHtml(p.unit)}</td>
-                  <td>${p.availableQuantity} ${API.escapeHtml(p.unit)}</td>
-                  <td>${p.minimumOrderQuantity} ${API.escapeHtml(p.unit)}</td>
-                  <td><small>${API.escapeHtml(p.deliveryCoverage)}</small></td>
-                  <td>
+                  <td style="white-space: nowrap;" class="tabular-nums"><strong>${API.formatNaira(p.pricePerUnit)}</strong> <span style="color: var(--text-subtle); font-size: 0.78rem;">/ ${API.escapeHtml(p.unit)}</span></td>
+                  <td style="white-space: nowrap;" class="tabular-nums">${p.availableQuantity} ${API.escapeHtml(p.unit)}</td>
+                  <td style="white-space: nowrap;" class="tabular-nums">${p.minimumOrderQuantity} ${API.escapeHtml(p.unit)}</td>
+                  <td style="min-width: 140px;"><small style="color: var(--text-muted);">${API.escapeHtml(p.deliveryCoverage)}</small></td>
+                  <td style="white-space: nowrap;">
                     <span class="badge ${p.isActive ? 'badge-completed' : 'badge-cancelled'}">
                       ${p.isActive ? 'Active' : 'Inactive'}
                     </span>
                   </td>
-                  <td>
+                  <td style="white-space: nowrap;">
                     <div style="display: flex; gap: 0.35rem;">
                       <button class="btn btn-secondary btn-sm" onclick="toggleProductActive('${API.escapeHtml(p.id)}')">
                         ${p.isActive ? 'Deactivate' : 'Activate'}
                       </button>
-                      <button class="btn btn-secondary btn-sm" onclick="openEditProductModal('${API.escapeHtml(p.id)}')">Edit</button>
+                      <button class="btn btn-primary btn-sm" onclick="openEditProductModal('${API.escapeHtml(p.id)}')">Edit</button>
                     </div>
                   </td>
                 </tr>
-              `).join('')}
+              `; }).join('')}
             </tbody>
           </table>
         </div>
@@ -1262,11 +1371,11 @@ async function renderSupplierOrders() {
                       ` : ''}
 
                       ${o.status === 'Dispatched' ? `
-                        <span style="font-size:0.75rem; color:#6d28d9; font-weight:600;">En Route</span>
+                        <span style="font-size:0.75rem; color:var(--info); font-weight:600;">En Route</span>
                       ` : ''}
 
                       ${o.status === 'Completed' ? `
-                        <span style="font-size:0.75rem; color:#15803d; font-weight:700;">Delivered</span>
+                        <span style="font-size:0.75rem; color:var(--success); font-weight:700;">Delivered</span>
                       ` : ''}
                     </div>
                   </td>
@@ -1323,33 +1432,76 @@ async function handleRejectSubmit(e, orderId) {
 
 function openDispatchModal(orderId) {
   const contentHtml = `
-    <form onsubmit="handleDispatchSubmit(event, '${orderId}')">
-      <div class="form-group">
-        <label class="form-label">Dispatch / Logistics Description</label>
-        <input type="text" id="dispatch-notes" class="form-control" placeholder="e.g. Dispatched in refrigerated agro van LAG-442-XY" required>
+    <form id="dispatch-order-form">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="dispatch-vehicle">Vehicle Description</label>
+          <input type="text" id="dispatch-vehicle" class="form-control" placeholder="e.g. Refrigerated agro van" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dispatch-plate">Plate Number</label>
+          <input type="text" id="dispatch-plate" class="form-control" placeholder="e.g. LAG-442-XY" required>
+        </div>
       </div>
-      <div class="form-group">
-        <label class="form-label">Courier / Driver Contact Info</label>
-        <input type="text" id="dispatch-courier" class="form-control" placeholder="e.g. Driver Sunday (+2348021112233)" required>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="dispatch-driver-name">Courier / Driver Name</label>
+          <input type="text" id="dispatch-driver-name" class="form-control" placeholder="e.g. Musa Ibrahim" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dispatch-driver-phone">Driver Contact Info</label>
+          <input type="tel" id="dispatch-driver-phone" class="form-control" placeholder="e.g. +234 802 111 2233" required>
+        </div>
       </div>
+
+      <div class="order-summary-box" style="font-size: 0.82rem; color: var(--text-muted);">
+        <div style="font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-subtle); margin-bottom: 0.35rem;">Auto-Formatted Dispatch Note</div>
+        <div id="dispatch-preview-notes" style="color: var(--text-strong);">Dispatched in a [vehicle description] with plate number [plate number]</div>
+        <div id="dispatch-preview-courier" style="margin-top: 0.25rem; color: var(--text-muted);">Courier: [Driver Name] ([Contact info])</div>
+      </div>
+
       <div style="display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem;">
         <button type="button" class="btn btn-secondary" onclick="closeAppModal()">Cancel</button>
-        <button type="submit" class="btn btn-success">Confirm Dispatch</button>
+        <button type="submit" class="btn btn-primary">Confirm Dispatch</button>
       </div>
     </form>
   `;
   openAppModal('Mark Order as Dispatched', contentHtml);
+
+  const updatePreview = () => {
+    const vehicle = document.getElementById('dispatch-vehicle')?.value.trim() || '[vehicle description]';
+    const plate = document.getElementById('dispatch-plate')?.value.trim() || '[plate number]';
+    const name = document.getElementById('dispatch-driver-name')?.value.trim() || '[Driver Name]';
+    const phone = document.getElementById('dispatch-driver-phone')?.value.trim() || '[Contact info]';
+    const notesEl = document.getElementById('dispatch-preview-notes');
+    const courierEl = document.getElementById('dispatch-preview-courier');
+    if (notesEl) notesEl.textContent = `Dispatched in a ${vehicle} with plate number ${plate}`;
+    if (courierEl) courierEl.textContent = `Courier: ${name} (${phone})`;
+  };
+
+  ['dispatch-vehicle', 'dispatch-plate', 'dispatch-driver-name', 'dispatch-driver-phone'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', updatePreview);
+  });
+
+  document.getElementById('dispatch-order-form')?.addEventListener('submit', (e) => handleDispatchSubmit(e, orderId));
 }
 
 async function handleDispatchSubmit(e, orderId) {
   e.preventDefault();
-  const dispatchNotes = document.getElementById('dispatch-notes').value;
-  const courierContact = document.getElementById('dispatch-courier').value;
+  const vehicle = document.getElementById('dispatch-vehicle').value.trim();
+  const plate = document.getElementById('dispatch-plate').value.trim();
+  const driverName = document.getElementById('dispatch-driver-name').value.trim();
+  const driverPhone = document.getElementById('dispatch-driver-phone').value.trim();
+
+  const dispatchNotes = `Dispatched in a ${vehicle} with plate number ${plate}`;
+  const courierContact = `${driverName} (${driverPhone})`;
 
   try {
     await API.post(`/api/orders/${orderId}/dispatch`, { dispatchNotes, courierContact });
     closeAppModal();
-    showToast('Order marked as dispatched! The restaurant has been notified for kitchen receipt.', 'success');
+    showToast('Order marked as dispatched! The buyer has been notified.', 'success');
+    loadNotifications();
     renderSupplierOrders();
   } catch (err) {
     showToast(err.message, 'error');
@@ -1366,70 +1518,72 @@ async function renderAdminDashboard() {
   try {
     const metrics = await API.get('/api/admin/metrics');
     const recentOrders = await API.get('/api/orders/all');
+    const commissions = await API.get('/api/admin/commissions').catch(() => []);
 
     container.innerHTML = `
       <div class="page-header">
         <div>
-          <h1 class="page-title">Platform Owner Dashboard</h1>
-          <div class="page-subtitle">LivestockLink Nigeria — Marketplace Performance & Brokerage Revenue</div>
+          <span class="eyebrow">Dayro Link Operations</span>
+          <h1 class="page-title" style="margin-top: 0.45rem;">Admin Command Centre</h1>
+          <div class="page-subtitle">Marketplace volume, brokerage revenue, and live transaction oversight</div>
         </div>
       </div>
 
       <div class="metrics-grid">
         <div class="metric-card">
           <div class="metric-label">Total Transaction Volume (GMV)</div>
-          <div class="metric-value" style="color: var(--primary-dark);">${API.formatNaira(metrics.totalTransactionVolume)}</div>
-          <div class="metric-sub">${metrics.completedOrdersCount} completed livestock transactions</div>
+          <div class="metric-value">${API.formatNaira(metrics.totalTransactionVolume)}</div>
+          <div class="metric-sub">${metrics.completedOrdersCount} completed transactions</div>
         </div>
         <div class="metric-card">
           <div class="metric-label">Commission Revenue Earned</div>
-          <div class="metric-value" style="color: #166534;">${API.formatNaira(metrics.totalCommissionRevenue)}</div>
-          <div class="metric-sub">Platform commission generated</div>
+          <div class="metric-value" style="color: var(--success);">${API.formatNaira(metrics.totalCommissionRevenue)}</div>
+          <div class="metric-sub">Active brokerage rate: ${metrics.currentCommissionRate}%</div>
         </div>
         <div class="metric-card">
           <div class="metric-label">Total Orders Handled</div>
           <div class="metric-value">${metrics.totalOrdersCount}</div>
-          <div class="metric-sub">${metrics.pendingOrdersCount} pending, ${metrics.dispatchedOrdersCount} in transit</div>
+          <div class="metric-sub">${metrics.pendingOrdersCount} pending &middot; ${metrics.dispatchedOrdersCount} in transit</div>
         </div>
         <div class="metric-card">
           <div class="metric-label">Disputed Orders</div>
-          <div class="metric-value" style="color: ${metrics.disputedOrdersCount > 0 ? 'var(--danger)' : 'var(--slate-900)'};">${metrics.disputedOrdersCount}</div>
-          <div class="metric-sub"><a href="javascript:void(0)" onclick="navigateTo('admin-disputes')">Review disputes &rarr;</a></div>
+          <div class="metric-value" style="color: ${metrics.disputedOrdersCount > 0 ? 'var(--danger)' : 'var(--text-strong)'};">${metrics.disputedOrdersCount}</div>
+          <div class="metric-sub"><button type="button" class="btn btn-ghost btn-sm" style="padding: 0;" onclick="navigateTo('admin-disputes')">Review disputes &rarr;</button></div>
         </div>
       </div>
 
       <!-- Commission Rate Configuration Card -->
-      <div style="background: var(--white); border: 1px solid var(--slate-200); border-radius: var(--radius-md); padding: 1.5rem; margin-bottom: 2rem;">
+      <div class="table-card" style="padding: 1.5rem; margin-bottom: 2rem;">
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
           <div>
-            <h3 style="font-size: 1.15rem; font-weight: 700; color: var(--slate-900);">Platform Brokerage Commission Rate</h3>
-            <p style="font-size: 0.85rem; color: var(--slate-500); margin-top: 0.2rem;">
-              Currently configured commission percentage charged on completed livestock deliveries.
+            <h3 style="font-size: 1.1rem; font-weight: 700; color: var(--text-strong);">Platform Brokerage Commission Rate</h3>
+            <p style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.25rem;">
+              Applied automatically when a restaurant buyer confirms delivery.
             </p>
           </div>
           <form onsubmit="handleUpdateCommissionRate(event)" style="display: flex; align-items: center; gap: 0.5rem;">
-            <div style="display: flex; align-items: center; gap: 0.25rem;">
+            <div style="display: flex; align-items: center; gap: 0.35rem;">
               <input type="number" id="admin-comm-rate" class="form-control" style="width: 100px;" value="${metrics.currentCommissionRate}" step="0.1" min="0.1" max="50" required>
-              <span style="font-weight: 700; color: var(--slate-700);">%</span>
+              <span style="font-weight: 700; color: var(--text);">%</span>
             </div>
             <button type="submit" class="btn btn-primary btn-sm">Update Rate</button>
           </form>
         </div>
       </div>
 
-      <div class="page-header">
-        <h2 style="font-size: 1.25rem; font-weight: 700;">Live Brokerage Transactions</h2>
+      <div class="page-header" style="margin-bottom: 1rem;">
+        <h2 style="font-size: 1.2rem; font-weight: 700; color: var(--text-strong);">Live Brokerage Transactions</h2>
         <button class="btn btn-secondary btn-sm" onclick="navigateTo('admin-orders')">View All (${recentOrders.length})</button>
       </div>
 
-      <div class="table-card">
+      <div class="table-card" style="margin-bottom: 2rem;">
         <div class="table-responsive">
           <table class="data-table">
             <thead>
               <tr>
                 <th>Order Number</th>
-                <th>Restaurant Buyer</th>
-                <th>Supplier Farm</th>
+                <th>Buyer</th>
+                <th>Supplier</th>
                 <th>Item Ordered</th>
                 <th>Total Value</th>
                 <th>Commission</th>
@@ -1444,14 +1598,48 @@ async function renderAdminDashboard() {
                   <td>${API.escapeHtml(o.restaurantName)}</td>
                   <td>${API.escapeHtml(o.supplierName)}</td>
                   <td>${API.escapeHtml(o.productTitle)} (${o.quantity} ${API.escapeHtml(o.unit)})</td>
-                  <td>${API.formatNaira(o.totalAmount)}</td>
-                  <td><strong style="color: #166534;">${o.commission ? API.formatNaira(o.commission.commissionAmount) : 'Pending'}</strong></td>
+                  <td class="tabular-nums">${API.formatNaira(o.totalAmount)}</td>
+                  <td class="tabular-nums"><strong style="color: var(--success);">${o.commission ? API.formatNaira(o.commission.commissionAmount) : 'Pending'}</strong></td>
                   <td><span class="badge badge-${o.status.toLowerCase()}">${API.escapeHtml(o.status)}</span></td>
                   <td>
-                    <button class="btn btn-secondary btn-sm" onclick="viewOrderDetails('${o.id}')">Inspect</button>
+                    <button class="btn btn-secondary btn-sm" onclick="viewOrderDetails('${API.escapeHtml(o.id)}')">Inspect</button>
                   </td>
                 </tr>
               `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="page-header" style="margin-bottom: 1rem;">
+        <h2 style="font-size: 1.2rem; font-weight: 700; color: var(--text-strong);">Commission Ledger (${commissions.length})</h2>
+      </div>
+      <div class="table-card">
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Calculated At</th>
+                <th>Order Value</th>
+                <th>Rate</th>
+                <th>Platform Commission</th>
+                <th>Supplier Net Payout</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${commissions.length === 0
+                ? '<tr><td colspan="6" style="text-align: center; color: var(--text-subtle); padding: 2rem;">No completed commission records yet.</td></tr>'
+                : commissions.slice(0, 10).map(c => `
+                  <tr>
+                    <td>${API.formatDateTime(c.calculatedAt)}</td>
+                    <td class="tabular-nums">${API.formatNaira(c.totalOrderValue)}</td>
+                    <td class="tabular-nums">${c.commissionPercentage}%</td>
+                    <td class="tabular-nums"><strong style="color: var(--success);">${API.formatNaira(c.commissionAmount)}</strong></td>
+                    <td class="tabular-nums">${API.formatNaira(c.supplierNetPayout)}</td>
+                    <td><span class="badge badge-completed">${API.escapeHtml(c.status)}</span></td>
+                  </tr>
+                `).join('')}
             </tbody>
           </table>
         </div>
@@ -1514,8 +1702,8 @@ async function renderAdminOrders() {
                   <td>${API.escapeHtml(o.supplierName)}</td>
                   <td>${API.escapeHtml(o.productTitle)}<br><small>${o.quantity} ${API.escapeHtml(o.unit)}</small></td>
                   <td><strong>${API.formatNaira(o.totalAmount)}</strong></td>
-                  <td style="color: #b45309;">${o.commission ? API.formatNaira(o.commission.commissionAmount) : '—'}</td>
-                  <td style="color: #166534; font-weight: 600;">${o.commission ? API.formatNaira(o.commission.supplierNetPayout) : '—'}</td>
+                  <td style="color: var(--warning);" class="tabular-nums">${o.commission ? API.formatNaira(o.commission.commissionAmount) : '—'}</td>
+                  <td style="color: var(--success); font-weight: 600;" class="tabular-nums">${o.commission ? API.formatNaira(o.commission.supplierNetPayout) : '—'}</td>
                   <td><span class="badge badge-${o.status.toLowerCase()}">${API.escapeHtml(o.status)}</span></td>
                   <td>
                     <button class="btn btn-secondary btn-sm" onclick="viewOrderDetails('${o.id}')">Inspect</button>
@@ -1569,7 +1757,7 @@ async function renderAdminDisputes() {
                   <td><small>${API.formatDateTime(d.raisedAt)}</small></td>
                   <td><strong style="color: var(--danger);">${API.escapeHtml(d.reason)}</strong></td>
                   <td><small style="max-width: 250px; display: inline-block;">${API.escapeHtml(d.description)}</small></td>
-                  <td><span class="badge badge-disputed">${API.escapeHtml(d.status)}</span></td>
+                  <td><span class="badge badge-${d.status.toLowerCase()}">${API.escapeHtml(d.status)}</span></td>
                   <td><small>${API.escapeHtml(d.resolutionNotes) || 'Pending review'}</small></td>
                   <td>
                     ${d.status === 'Pending' ? `
@@ -1678,8 +1866,8 @@ async function renderAdminSuppliers() {
                   <td><strong>${s.productCount}</strong></td>
                   <td>${s.totalOrdersFulfilled}</td>
                   <td>${API.formatNaira(s.totalGrossSales)}</td>
-                  <td style="color: #b45309;">${API.formatNaira(s.totalCommissionDeducted)}</td>
-                  <td style="color: #166534; font-weight: 700;">${API.formatNaira(s.totalNetEarnings)}</td>
+                  <td style="color: var(--warning);" class="tabular-nums">${API.formatNaira(s.totalCommissionDeducted)}</td>
+                  <td style="color: var(--success); font-weight: 700;" class="tabular-nums">${API.formatNaira(s.totalNetEarnings)}</td>
                   <td>
                     <span class="badge ${s.isApproved ? 'badge-completed' : 'badge-rejected'}">
                       ${s.isApproved ? 'Approved' : 'Suspended'}
@@ -1763,5 +1951,284 @@ async function renderAdminRestaurants() {
     `;
   } catch (err) {
     container.innerHTML = `<div class="empty-state"><div class="empty-desc">${API.escapeHtml(err.message)}</div></div>`;
+  }
+}
+
+
+// ==========================================
+// DAYRO LINK SHARED PORTAL ENHANCEMENTS
+// (Derived Notifications, Supplier Profile Modal, Account & Theme Settings)
+// ==========================================
+
+let notifArchiveFilter = { status: 'all', category: 'all' };
+
+async function loadNotifications() {
+  const listEl = document.getElementById('notif-list');
+  const countEl = document.getElementById('notif-count');
+  const dotEl = document.getElementById('notif-dot');
+  if (!listEl || !currentUser) return;
+
+  try {
+    const feed = await API.get('/api/notifications?status=unread');
+    const items = feed.items || [];
+    const unreadCount = feed.unreadCount || 0;
+
+    if (countEl) countEl.textContent = String(unreadCount);
+    if (dotEl) dotEl.style.display = unreadCount > 0 ? 'block' : 'none';
+
+    if (items.length === 0) {
+      listEl.innerHTML = '<div style="padding: 1.5rem; text-align: center; font-size: 0.82rem; color: var(--text-subtle);">All caught up — no unread notifications.</div>';
+      return;
+    }
+
+    listEl.innerHTML = '';
+    items.slice(0, 10).forEach(item => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'notif-item';
+      btn.innerHTML = `
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;">
+          <span style="font-size: 0.84rem; font-weight: 600; color: var(--text-strong);">${API.escapeHtml(item.title)}</span>
+          <span class="badge badge-pending" style="font-size: 0.65rem; padding: 0.14rem 0.48rem;">${API.escapeHtml(item.category)}</span>
+        </div>
+        <div style="font-size: 0.77rem; color: var(--text-muted); margin-top: 0.2rem;">${API.escapeHtml(item.message)}</div>
+        <div style="font-size: 0.7rem; color: var(--text-subtle); margin-top: 0.25rem;">${API.formatDateTime(item.createdAt)}</div>
+      `;
+      btn.addEventListener('click', () => handleNotificationClick(item));
+      listEl.appendChild(btn);
+    });
+  } catch {
+    listEl.innerHTML = '<div style="padding: 1.25rem; text-align: center; font-size: 0.82rem; color: var(--text-subtle);">Notifications unavailable.</div>';
+  }
+}
+
+async function handleNotificationClick(item) {
+  document.getElementById('notif-popover')?.classList.remove('open');
+  if (!item.isRead) {
+    try {
+      await API.patch(`/api/notifications/${item.id}/read`);
+    } catch {
+      // Proceed with navigation even if mark-read fails transiently
+    }
+    await loadNotifications();
+  }
+
+  if (item.targetView) {
+    navigateTo(item.targetView);
+  }
+  if (item.category === 'Order' && item.relatedEntityId) {
+    setTimeout(() => viewOrderDetails(item.relatedEntityId), 200);
+  }
+}
+
+async function markAllNotificationsRead() {
+  try {
+    await API.patch('/api/notifications/read-all');
+    await loadNotifications();
+    if (currentView === 'notifications') {
+      renderNotificationsView();
+    }
+    showToast('All notifications marked as read.', 'success');
+  } catch (err) {
+    showToast(err.message || 'Could not update notifications.', 'error');
+  }
+}
+
+async function renderNotificationsView() {
+  const container = document.getElementById('main-content');
+  try {
+    const params = new URLSearchParams();
+    if (notifArchiveFilter.status && notifArchiveFilter.status !== 'all') params.set('status', notifArchiveFilter.status);
+    if (notifArchiveFilter.category && notifArchiveFilter.category !== 'all') params.set('category', notifArchiveFilter.category);
+
+    const feed = await API.get(`/api/notifications?${params.toString()}`);
+    const items = feed.items || [];
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <span class="eyebrow">30-Day Retention Archive</span>
+          <h1 class="page-title" style="margin-top: 0.45rem;">Notifications</h1>
+          <div class="page-subtitle">Saved automatically for your account (${API.escapeHtml(currentUser.role)}). Purged by the system after ${feed.retentionDays || 30} days — user deletion is disabled.</div>
+        </div>
+        <div style="display: flex; gap: 0.6rem; align-items: center;">
+          ${feed.unreadCount > 0 ? `<button type="button" class="btn btn-primary btn-sm" id="btn-notif-read-all">Mark All Read (${feed.unreadCount})</button>` : ''}
+        </div>
+      </div>
+
+      <div class="filter-bar" style="justify-content: space-between;">
+        <div class="category-tabs" id="notif-status-tabs">
+          <button type="button" class="chip ${notifArchiveFilter.status === 'all' ? 'active' : ''}" data-notif-status="all">All</button>
+          <button type="button" class="chip ${notifArchiveFilter.status === 'unread' ? 'active' : ''}" data-notif-status="unread">Unread (${feed.unreadCount})</button>
+          <button type="button" class="chip ${notifArchiveFilter.status === 'read' ? 'active' : ''}" data-notif-status="read">Read</button>
+        </div>
+        <select id="notif-category-filter" class="filter-select" aria-label="Filter notifications by category">
+          <option value="all" ${notifArchiveFilter.category === 'all' ? 'selected' : ''}>All Categories</option>
+          <option value="Order" ${notifArchiveFilter.category === 'Order' ? 'selected' : ''}>Orders</option>
+          <option value="Dispute" ${notifArchiveFilter.category === 'Dispute' ? 'selected' : ''}>Disputes</option>
+          <option value="System" ${notifArchiveFilter.category === 'System' ? 'selected' : ''}>System</option>
+        </select>
+      </div>
+
+      <div class="table-card">
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Category</th>
+                <th>Notification</th>
+                <th>Received</th>
+                <th>Auto-Purge</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="notif-archive-tbody">
+              ${items.length === 0 ? `
+                <tr><td colspan="6" style="text-align: center; padding: 2.5rem; color: var(--text-subtle);">No saved notifications match the current filter.</td></tr>
+              ` : items.map(n => `
+                <tr>
+                  <td><span class="badge ${n.isRead ? 'badge-completed' : 'badge-pending'}">${n.isRead ? 'Read' : 'Unread'}</span></td>
+                  <td><span class="badge badge-dispatched">${API.escapeHtml(n.category)}</span></td>
+                  <td>
+                    <div style="font-weight: 600; color: var(--text-strong);">${API.escapeHtml(n.title)}</div>
+                    <div style="font-size: 0.82rem; color: var(--text-muted); margin-top: 0.15rem;">${API.escapeHtml(n.message)}</div>
+                  </td>
+                  <td><small>${API.formatDateTime(n.createdAt)}</small></td>
+                  <td><small style="color: var(--text-subtle);">${API.formatDate(n.expiresAt)}</small></td>
+                  <td>
+                    <button type="button" class="btn btn-secondary btn-sm js-open-notif" data-notif-id="${API.escapeHtml(n.id)}">Open</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btn-notif-read-all')?.addEventListener('click', markAllNotificationsRead);
+
+    document.getElementById('notif-status-tabs')?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-notif-status]');
+      if (!chip) return;
+      notifArchiveFilter.status = chip.dataset.notifStatus;
+      renderNotificationsView();
+    });
+
+    document.getElementById('notif-category-filter')?.addEventListener('change', (e) => {
+      notifArchiveFilter.category = e.target.value;
+      renderNotificationsView();
+    });
+
+    const itemsById = new Map(items.map(x => [x.id, x]));
+    container.querySelectorAll('.js-open-notif').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const item = itemsById.get(btn.dataset.notifId);
+        if (item) handleNotificationClick(item);
+      });
+    });
+  } catch (err) {
+    container.innerHTML = `<div class="error-state">Failed to load notifications: ${API.escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function openPortalSupplierProfile(supplierId) {
+  openAppModal('Supplier Profile', '<div class="skeleton" style="height: 180px;"></div>');
+  try {
+    const s = await API.get(`/api/suppliers/${supplierId}`);
+    const productsHtml = (s.products || []).length
+      ? s.products.map(p => `
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.8rem 0; border-bottom: 1px solid var(--border);">
+            <div>
+              <div style="font-weight: 600; color: var(--text-strong); font-size: 0.9rem;">${API.escapeHtml(p.title)}</div>
+              <div style="font-size: 0.78rem; color: var(--text-subtle);">MOQ ${p.minimumOrderQuantity} ${API.escapeHtml(p.unit)} &middot; Stock ${p.availableQuantity}</div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 0.75rem;">
+              <strong class="tabular-nums">${API.formatNaira(p.pricePerUnit)}</strong>
+              ${currentUser?.role === 'Restaurant'
+                ? `<button type="button" class="btn btn-primary btn-sm" onclick="openOrderModal('${API.escapeHtml(p.id)}')">Order</button>`
+                : ''}
+            </div>
+          </div>`).join('')
+      : '<div class="empty-state" style="padding: 1.25rem;">No active listings.</div>';
+
+    openAppModal(s.businessName, `
+      <span class="verified-tag">Verified Dayro Link Producer</span>
+      <p style="margin-top: 0.85rem; font-size: 0.9rem; color: var(--text-muted);">${API.escapeHtml(s.description)}</p>
+      <div class="order-summary-box" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; font-size: 0.85rem;">
+        <div><span style="color: var(--text-subtle); display: block;">Location</span><strong>${API.escapeHtml(s.farmLocation)}</strong></div>
+        <div><span style="color: var(--text-subtle); display: block;">State</span><strong>${API.escapeHtml(s.state)}</strong></div>
+        <div style="grid-column: 1 / -1;"><span style="color: var(--text-subtle); display: block;">Delivery Coverage</span><strong>${API.escapeHtml(s.deliveryCoverage)}</strong></div>
+      </div>
+      <h4 style="font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-subtle); margin: 1.15rem 0 0.5rem;">Active Wholesale Catalog</h4>
+      <div>${productsHtml}</div>
+    `);
+  } catch (err) {
+    openAppModal('Supplier Profile', `<div class="error-state">${API.escapeHtml(err.message)}</div>`);
+  }
+}
+
+async function renderAccountSettings() {
+  const container = document.getElementById('main-content');
+  try {
+    const profile = await API.get('/api/auth/me').catch(() => currentUser);
+    const activeTheme = window.DayroTheme ? window.DayroTheme.get() : 'light';
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <span class="eyebrow">Workspace Preferences</span>
+          <h1 class="page-title" style="margin-top: 0.45rem;">Account &amp; Appearance</h1>
+          <div class="page-subtitle">Review your verified Dayro Link account details and theme preference.</div>
+        </div>
+      </div>
+
+      <div class="onboarding-grid">
+        <div class="table-card" style="padding: 1.75rem;">
+          <h3 style="font-size: 1.05rem; font-weight: 700; color: var(--text-strong); margin-bottom: 1.1rem;">Verified Profile</h3>
+          <div style="display: grid; gap: 0.85rem; font-size: 0.9rem;">
+            <div><span style="font-size: 0.75rem; color: var(--text-subtle); display: block;">Full Name</span><strong>${API.escapeHtml(profile.fullName)}</strong></div>
+            <div><span style="font-size: 0.75rem; color: var(--text-subtle); display: block;">Email Address</span><strong>${API.escapeHtml(profile.email)}</strong></div>
+            <div><span style="font-size: 0.75rem; color: var(--text-subtle); display: block;">Phone Number</span><strong>${API.escapeHtml(profile.phoneNumber || 'Not provided')}</strong></div>
+            <div><span style="font-size: 0.75rem; color: var(--text-subtle); display: block;">Organization / Profile</span><strong>${API.escapeHtml(profile.profileName || profile.role)}</strong></div>
+            <div><span style="font-size: 0.75rem; color: var(--text-subtle); display: block;">Role &amp; Status</span>
+              <span class="badge badge-completed">${API.escapeHtml(profile.role)} &middot; ${profile.isActive ? 'Active' : 'Inactive'}</span>
+            </div>
+          </div>
+          <p class="form-text" style="margin-top: 1.25rem;">Profile details are managed by Dayro Link administration to preserve B2B trading verification.</p>
+        </div>
+
+        <div class="table-card" style="padding: 1.75rem;">
+          <h3 style="font-size: 1.05rem; font-weight: 700; color: var(--text-strong); margin-bottom: 0.5rem;">Interface Theme</h3>
+          <p style="font-size: 0.86rem; color: var(--text-muted); margin-bottom: 1.25rem;">Choose how Dayro Link appears across your browser. Your selection is saved automatically.</p>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem;">
+            <button type="button" id="pref-theme-light" class="btn ${activeTheme === 'light' ? 'btn-primary' : 'btn-secondary'}" style="padding: 1rem;">
+              Light (Warm Ivory)
+            </button>
+            <button type="button" id="pref-theme-dark" class="btn ${activeTheme === 'dark' ? 'btn-primary' : 'btn-secondary'}" style="padding: 1rem;">
+              Dark (Charcoal Green)
+            </button>
+          </div>
+          <div class="order-summary-box" style="margin-top: 1.5rem; font-size: 0.84rem; color: var(--text-muted);">
+            <strong style="color: var(--text-strong); display: block; margin-bottom: 0.25rem;">Dayro Ecosystem</strong>
+            You are signed into <strong>Dayro Link</strong> (B2B Agricultural Marketplace) under the Dayro brand.
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('pref-theme-light')?.addEventListener('click', () => {
+      window.DayroTheme?.set('light');
+      renderAccountSettings();
+      showToast('Light theme activated.', 'success');
+    });
+    document.getElementById('pref-theme-dark')?.addEventListener('click', () => {
+      window.DayroTheme?.set('dark');
+      renderAccountSettings();
+      showToast('Dark theme activated.', 'success');
+    });
+  } catch (err) {
+    container.innerHTML = `<div class="error-state">${API.escapeHtml(err.message)}</div>`;
   }
 }
